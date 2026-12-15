@@ -1659,6 +1659,18 @@ void CodeGenTileLangPPU::VisitExpr_(const CastNode *op, std::ostream &os) {
   DataType target_ty = op->dtype;
   ICHECK_EQ(target_ty.lanes(), from_ty.lanes());
 
+  // Cast(e4m3, Cast(f32, e2m1)) with default rounding equals Cast(e4m3, e2m1):
+  // every E2M1 value, including -0, is representable in E4M3, so the f32
+  // detour cannot change the result. Fold it so the direct transcode applies.
+  if (const auto *inner = op->value.as<CastNode>();
+      inner && op->annotations.empty() && inner->annotations.empty() &&
+      from_ty.is_float() && from_ty.bits() == 32 &&
+      inner->value.dtype().is_float4_e2m1fn() &&
+      (target_ty.is_float8_e4m3() || target_ty.is_float8_e4m3fn())) {
+    os << PrintExpr(tirx::Cast(target_ty, inner->value));
+    return;
+  }
+
   // Decode the optional rounding/saturation/rbits hints stashed in
   // `op->annotations` (see CastNode docstring for the convention).
   auto get_str_anno = [&](const char *key) -> std::string {

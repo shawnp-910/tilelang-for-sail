@@ -12093,73 +12093,73 @@
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3-16]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3-1]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3-2]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3-32]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3-4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3-8]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3fn-16]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3fn-1]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3fn-2]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3fn-32]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3fn-4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_codegen[True-float8_e4m3fn-8]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
@@ -12189,25 +12189,25 @@
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_exact[True-1]",
     "extra_args": [],
-    "reason": "PyTorch packed FP4 dtype is unavailable"
+    "reason": "Mirror in testing/python/ppu/language/test_tilelang_ppu_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_exact[True-2]",
     "extra_args": [],
-    "reason": "PyTorch packed FP4 dtype is unavailable"
+    "reason": "Mirror in testing/python/ppu/language/test_tilelang_ppu_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_exact[True-4]",
     "extra_args": [],
-    "reason": "PyTorch packed FP4 dtype is unavailable"
+    "reason": "Mirror in testing/python/ppu/language/test_tilelang_ppu_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
     "test_filter": "test_fp4_fp8_exact[True-8]",
     "extra_args": [],
-    "reason": "PyTorch packed FP4 dtype is unavailable"
+    "reason": "Mirror in testing/python/ppu/language/test_tilelang_ppu_vectorized_cast.py: passes on PPU with the fp4->f32->fp8 cast fold; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_vectorized_cast.py",
