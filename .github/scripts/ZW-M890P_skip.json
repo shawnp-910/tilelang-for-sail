@@ -16281,85 +16281,85 @@
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_candidate_vector_size_limit_does_not_leak",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_dynamic_shape_does_not_favor_replicated_fragments",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_explicit_layout_constraints_win[kwargs0]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_explicit_layout_constraints_win[kwargs1]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_explicit_layout_constraints_win[kwargs2]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_failed_reducer_attempt_can_retry[4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_failed_reducer_attempt_can_retry[None]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_full_reduction_keeps_native_packed_layout",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_io_aware_retains_its_candidate_search",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_register_count_considers_scalar_column_ownership",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_scalar_candidate_kernel_correctness[False]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_scalar_candidate_kernel_correctness[True]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_zero_and_multiple_update_sites[0]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_reducer_scalar_candidates.py",
     "test_filter": "test_zero_and_multiple_update_sites[2]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/transform/test_ppu_transform_reducer_scalar_candidates.py: its 14 nodes pass on PPU with scalar reducer-root layout search; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/transform/test_tilelang_transform_smem_swizzle_alignment.py",
