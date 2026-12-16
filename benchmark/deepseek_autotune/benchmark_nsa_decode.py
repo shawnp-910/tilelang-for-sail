@@ -12,6 +12,7 @@ import torch
 import tilelang
 from tilelang import language as T
 from tilelang.autotuner import autotune
+from tilelang.autotuner.capture import set_autotune_inputs
 from tilelang import jit
 
 from configs import get_nsa_decode_configs
@@ -195,16 +196,25 @@ def main(batch=2, heads=16, seq_len=64, dim=32, selected_blocks=1, block_size=32
     # FLOPs for decode: seq_len_q=1
     total_flops = nsa_flops(batch, heads, 1, dim, selected_blocks, block_size)
 
-    best_result = nsa_decode(
-        batch,
-        heads,
-        seq_len,
-        dim,
-        scale=scale,
-        block_size=block_size,
-        groups=groups,
-        selected_blocks=selected_blocks,
-    )
+    # Pin valid-domain inputs: negative block indices are skipped by the kernel
+    # guard, which makes the tuned latency depend on the random input draw.
+    head_kv = heads // groups
+    Q = torch.randn(batch, 1, heads, dim, dtype=torch.float16, device="cuda")
+    K = torch.randn(batch, seq_len, head_kv, dim, dtype=torch.float16, device="cuda")
+    V = torch.randn(batch, seq_len, head_kv, dim, dtype=torch.float16, device="cuda")
+    BlockIndices = torch.randint(0, max(1, seq_len // block_size), (batch, 1, head_kv, selected_blocks), dtype=torch.int32, device="cuda")
+
+    with set_autotune_inputs(Q, K, V, BlockIndices):
+        best_result = nsa_decode(
+            batch,
+            heads,
+            seq_len,
+            dim,
+            scale=scale,
+            block_size=block_size,
+            groups=groups,
+            selected_blocks=selected_blocks,
+        )
     best_latency = best_result.latency
     best_config = best_result.config
 
