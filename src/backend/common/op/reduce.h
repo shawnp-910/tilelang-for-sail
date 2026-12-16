@@ -1013,7 +1013,7 @@ template <typename Impl> struct ReduceLowerer {
           // folded into the reduction.
           PrimExpr all_threads = lower_args.thread_bounds->extent;
           if (reducing_threads > 32 &&
-              TargetSupportsNamedBarrier(lower_args.target)) {
+              TargetHasNamedBarrier(lower_args.target)) {
             Range thread_range = reduce::ResolveAllReduceThreadRange(
                 red_layout, lower_args.thread_bounds, lower_args.target);
             thread_offset = thread_range->min;
@@ -1228,8 +1228,7 @@ template <typename Impl> struct ReduceLowerer {
                                   "tl.reduce", lower_args.target);
         auto thread_offset = lower_args.thread_bounds->min;
         PrimExpr all_threads = lower_args.thread_bounds->extent;
-        if (reducing_threads > 32 &&
-            TargetSupportsNamedBarrier(lower_args.target)) {
+        if (reducing_threads > 32 && TargetHasNamedBarrier(lower_args.target)) {
           Range thread_range = reduce::ResolveAllReduceThreadRange(
               red_layout, lower_args.thread_bounds, lower_args.target);
           thread_offset = thread_range->min;

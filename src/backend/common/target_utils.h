@@ -20,6 +20,7 @@ namespace tvm {
 namespace tl {
 
 bool TargetHasAsyncCopy(Target target);
+bool TargetHasNamedBarrier(Target target);
 } // namespace tl
 } // namespace tvm
 

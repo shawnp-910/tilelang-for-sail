@@ -14,6 +14,7 @@ namespace tl {
 
 bool TargetIsPPU(Target target);
 int GetPPUArchInt(Target target);
+bool TargetPPUHasNamedBarrier(Target target);
 
 int TargetPPUGetWarpSize(Target target);
 bool TargetHasAiuCopy(Target target);

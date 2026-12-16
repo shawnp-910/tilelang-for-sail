@@ -205,7 +205,10 @@ struct SyncThreadsBarrier {
 // in certain contexts.
 template <int all_threads> struct NamedBarrier {
   template <int phase = 1> static TL_DEVICE void sync() {
-    asm volatile("ppu.bar.sync %0, %1;" : : "r"(phase), "r"(all_threads));
+    asm volatile("ppu.bar.sync %0, %1;"
+                 :
+                 : "r"(phase), "r"(all_threads)
+                 : "memory");
   }
 };
 

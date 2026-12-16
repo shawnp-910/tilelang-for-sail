@@ -10,8 +10,10 @@ Differences from CUDA that are deliberate:
 - The integer reducers go through `__reduce_*_sync`, which hgcc emits as the
   hardware warp-reduce (`v.red.add.u32`, `v.red.max.i32`). The ISA has no
   float or 16-bit warp-reduce, so only integers get this path.
-- A thread range that does not start at thread 0 is not supported yet, see
-  test_allreduce_layout_runtime_thread_offset.
+- A thread range that does not start at thread 0 (a partial range) is resolved
+  through tl::NamedBarrier<all_threads>. See test_allreduce_layout_runtime for
+  the numeric coverage, and test_allreduce_illegal_range_icheck for the
+  warp-aligned / CTA-bound guards.
 """
 
 import re
@@ -131,7 +133,21 @@ def test_allreduce_integer_runtime(operation, dtype, width, batch, clear):
 @tilelang.testing.requires_ppu
 @pytest.mark.parametrize(
     ("width", "scale", "thread_offset"),
-    [(16, 1, 0), (32, 2, 0), (256, 1, 0), (128, 2, 0), (64, 4, 0), (32, 8, 0), (16, 16, 0), (8, 32, 0)],
+    [
+        (16, 1, 0),
+        (32, 2, 0),
+        (256, 1, 0),
+        (128, 2, 0),
+        (64, 4, 0),
+        (32, 8, 0),
+        (16, 16, 0),
+        (8, 32, 0),
+        (64, 1, 32),
+        (128, 1, 32),
+        (64, 1, 64),
+        (32, 2, 32),
+        (128, 1, 64),
+    ],
 )
 def test_allreduce_layout_runtime(width, scale, thread_offset):
     inputs = torch.arange(4 * width * scale, dtype=torch.int32).reshape(4, width, scale).cuda()
@@ -161,33 +177,68 @@ def test_allreduce_float_runtime(operation, dtype, width):
 
 @tilelang.testing.requires_ppu
 def test_allreduce_emits_warp_aligned_groups():
-    # A cross-warp reduce is a single AllReduce over the whole block (one
-    # shared-memory round inside); a 32-thread reduce needs no barrier and no
-    # workspace.
+    # A cross-warp reduce is a single AllReduce over the resolved participating
+    # range, synchronised through tl::NamedBarrier<all_threads> (ppu.bar.sync,
+    # count = all_threads) instead of tl::SyncThreadsBarrier. A 32-thread reduce
+    # still needs no workspace, and also carries NamedBarrier<32>.
     with Target(PPU_TARGET):
         wide = tilelang.lower(_make_kernel("max", "float32", 64, batch=2), target=PPU_TARGET, enable_device_compile=False).kernel_source
         narrow = tilelang.lower(_make_kernel("sum", "int32", 32), target=PPU_TARGET, enable_device_compile=False).kernel_source
-    # float32 rows are packed two per lane on the PPU backend (MaxOp_f32x2).
-    assert re.search(r"tl::AllReduce<tl::MaxOp(_f32x2)?, 64, 1, 0, tl::SyncThreadsBarrier, \d+, \d+>::run_batch", wide)
-    assert re.search(r"tl::AllReduce<tl::SumOp, 32, 1, 0>::run\(", narrow)
+    # float32 rows may be packed two per lane (MaxOp_f32x2). The barrier count
+    # is the resolved all_threads (64 wide / 32 narrow).
+    assert re.search(r"tl::AllReduce<tl::MaxOp(_f32x2)?, 64, 1, 0, tl::NamedBarrier<64>, \d+, \d+>::run_batch", wide), "\n".join(
+        l for l in wide.splitlines() if "AllReduce" in l
+    )
+    assert re.search(r"tl::AllReduce<tl::SumOp, 32, 1, 0, tl::NamedBarrier<32>>::run\(", narrow), "\n".join(
+        l for l in narrow.splitlines() if "AllReduce" in l
+    )
 
 
-# Kept last: the illegal memory access poisons the device context for every
-# kernel launched afterwards in the same process.
+def _make_cta_overflow_kernel():
+    # A 64-thread block whose reduce fragment maps participants to threads 32..95
+    # (width 64, offset 32): the resolved range ends at 95, past the CTA extent 64.
+    # reducing_threads = 64 > 32, so ResolveAllReduceThreadRange runs and its
+    # CTA-bound ICHECK fires (backend/common/op/reduce.h:106-108).
+    rows, width = 4, 64
+
+    @language.prim_func
+    def kernel(
+        inputs: language.Tensor((rows, width, 1), "int32"),
+        outputs: language.Tensor((rows, 1), "int32"),
+    ):
+        with language.Kernel(1, threads=64):
+            source = language.alloc_fragment((rows, width, 1), "int32")
+            result = language.alloc_fragment((rows, 1), "int32")
+            language.annotate_layout(
+                {
+                    source: language.Fragment(source.shape, forward_fn=lambda row, column, subgroup: (32 + column, row)),
+                    result: language.Fragment(result.shape, forward_fn=lambda row, subgroup, replica: (32 + replica, row), replicate=width),
+                }
+            )
+            language.copy(inputs, source)
+            language.reduce_sum(source, result, dim=1, clear=True, batch=1)
+            language.copy(result, outputs)
+
+    return kernel
+
+
 @tilelang.testing.requires_ppu
-@pytest.mark.xfail(
-    strict=True,
-    reason="Pre-existing PPU limitation, unchanged by the #3692/#3715 port: a thread "
-    "range that does not start at thread 0 is emitted as AllReduce<..., 0> (the "
-    "resolved thread range needs a named barrier, which only CUDA sm80+ uses here) "
-    "with the offset folded into `if (32 <= threadIdx.x)`, and the kernel faults "
-    "with an illegal memory access.",
-)
-def test_allreduce_layout_runtime_thread_offset():
-    inputs = torch.arange(4 * 64, dtype=torch.int32).reshape(4, 64, 1).cuda()
-    kernel = _make_kernel("sum", "int32", 64, thread_offset=32)
-    actual = _compile(kernel)(inputs)
-    torch.testing.assert_close(actual.cpu().to(torch.int64), _reference(inputs, "sum", True), rtol=0, atol=0)
+@pytest.mark.parametrize("case", ["warp_unaligned_base", "cta_boundary"])
+def test_allreduce_illegal_range_icheck(case):
+    # An illegal participating range must fail at lower time with the exact
+    # warp-alignment or CTA-bound ICHECK error.
+    if case == "warp_unaligned_base":
+        # offset 16 is not warp-aligned (16 % 32 != 0); reducing_threads 64 > 32.
+        program = _make_kernel("sum", "int32", 64, thread_offset=16)
+        expected = "warp-aligned participating thread range, got base 16"
+    else:
+        # resolved range ends at thread 95, past the 64-thread CTA extent.
+        program = _make_cta_overflow_kernel()
+        expected = "participating thread range ends after the CTA thread bounds"
+    with pytest.raises(Exception) as excinfo:
+        _compile(program)
+    message = str(excinfo.value)
+    assert expected in message, message
 
 
 if __name__ == "__main__":

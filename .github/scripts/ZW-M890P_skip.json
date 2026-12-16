@@ -10131,13 +10131,13 @@
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
     "test_filter": "test_finalize_reducer_sm80_uses_named_barrier[1]",
     "extra_args": [],
-    "reason": "Requires CUDA compute ge 8.0, but have 0.0"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_reduce_barrier.py: its nodes pass on PPU with the NamedBarrier AllReduce emission and partial-thread range resolution; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
     "test_filter": "test_finalize_reducer_sm80_uses_named_barrier[4]",
     "extra_args": [],
-    "reason": "Requires CUDA compute ge 8.0, but have 0.0"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_reduce_barrier.py: its nodes pass on PPU with the NamedBarrier AllReduce emission and partial-thread range resolution; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
@@ -10275,7 +10275,7 @@
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
     "test_filter": "test_reduce_partial_thread_barrier_ignores_large_unused_layout_dimension",
     "extra_args": [],
-    "reason": "Requires CUDA compute ge 8.0, but have 0.0"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_reduce_barrier.py: its nodes pass on PPU with the NamedBarrier AllReduce emission and partial-thread range resolution; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
@@ -10287,7 +10287,7 @@
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
     "test_filter": "test_reduce_partial_thread_barrier_offset_thread_range",
     "extra_args": [],
-    "reason": "Requires CUDA compute ge 8.0, but have 0.0"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_reduce_barrier.py: its nodes pass on PPU with the NamedBarrier AllReduce emission and partial-thread range resolution; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
@@ -10305,7 +10305,7 @@
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
     "test_filter": "test_reduce_partial_thread_barrier_rejects_warp_misaligned_base",
     "extra_args": [],
-    "reason": "Requires CUDA compute ge 8.0, but have 0.0"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_reduce_barrier.py: its nodes pass on PPU with the NamedBarrier AllReduce emission and partial-thread range resolution; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
@@ -10317,7 +10317,7 @@
     "file_path": "testing/python/language/test_tilelang_language_reduce.py",
     "test_filter": "test_sm80_batch_reduce_uses_named_barrier",
     "extra_args": [],
-    "reason": "Requires CUDA compute ge 8.0, but have 0.0"
+    "reason": "Mirror in testing/python/ppu/language/test_ppu_language_reduce_barrier.py: its nodes pass on PPU with the NamedBarrier AllReduce emission and partial-thread range resolution; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_reduce_maxmin_nan.py",

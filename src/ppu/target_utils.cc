@@ -119,6 +119,12 @@ bool IsPpuVectorizableCast(DataType from_ty, DataType target_ty) {
   return false;
 }
 
+bool TargetPPUHasNamedBarrier(Target target) {
+  // PPU exposes named barriers (ppu.bar.sync) via tl::NamedBarrier in
+  // tl_templates/ppu/reduce.h.
+  return TargetIsPPU(target);
+}
+
 TVM_FFI_STATIC_INIT_BLOCK() {
   namespace refl = tvm::ffi::reflection;
   refl::GlobalDef()

@@ -23,6 +23,16 @@ bool TargetHasAsyncCopy(Target target) {
   return false;
 }
 
+bool TargetHasNamedBarrier(Target target) {
+  if (TargetIsCuda(target)) {
+    return TargetSupportsNamedBarrier(target);
+  }
+  if (TargetIsPPU(target)) {
+    return TargetPPUHasNamedBarrier(target);
+  }
+  return false;
+}
+
 TVM_FFI_STATIC_INIT_BLOCK() {
   namespace refl = tvm::ffi::reflection;
   refl::GlobalDef().def("tl.TargetHasAsyncCopy", [](Target target) {
