@@ -4407,13 +4407,13 @@
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
     "test_filter": "test_codegen_auto_vec_batched_reduce_f32_disable_fadd2",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Covered by the PPU-specific test testing/python/ppu/cuda/test_ppu_f32x2_intrinsics_auto_vec.py (@requires_ppu); this upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
     "test_filter": "test_codegen_auto_vec_batched_reduce_f32_disable_fadd2_pass_config",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Covered by the PPU-specific test testing/python/ppu/cuda/test_ppu_f32x2_intrinsics_auto_vec.py (@requires_ppu); this upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
@@ -4527,13 +4527,13 @@
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
     "test_filter": "test_codegen_auto_vec_reduce_f32_disable_fadd2[abssum-reduce_abssum]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Covered by the PPU-specific test testing/python/ppu/cuda/test_ppu_f32x2_intrinsics_auto_vec.py (@requires_ppu); this upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
     "test_filter": "test_codegen_auto_vec_reduce_f32_disable_fadd2[sum-reduce_sum]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Covered by the PPU-specific test testing/python/ppu/cuda/test_ppu_f32x2_intrinsics_auto_vec.py (@requires_ppu); this upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
@@ -4545,13 +4545,13 @@
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
     "test_filter": "test_codegen_auto_vec_reduce_f32_disable_fadd2_pass_config[abssum-reduce_abssum]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Covered by the PPU-specific test testing/python/ppu/cuda/test_ppu_f32x2_intrinsics_auto_vec.py (@requires_ppu); this upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
     "test_filter": "test_codegen_auto_vec_reduce_f32_disable_fadd2_pass_config[sum-reduce_sum]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Covered by the PPU-specific test testing/python/ppu/cuda/test_ppu_f32x2_intrinsics_auto_vec.py (@requires_ppu); this upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/cuda/test_cuda_f32x2_intrinsics.py",
