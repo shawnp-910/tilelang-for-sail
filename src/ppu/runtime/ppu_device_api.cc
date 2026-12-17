@@ -5,6 +5,7 @@
 #include <hggc.h>
 #include <hggc_runtime_api.h>
 
+#include <tvm/ffi/container/shape.h>
 #include <tvm/ffi/extra/c_env_api.h>
 #include <tvm/ffi/function.h>
 #include <tvm/ffi/reflection/registry.h>
@@ -31,6 +32,35 @@ public:
   hggcStream_t stream{nullptr};
   static PPUThreadEntry *ThreadLocal();
 };
+
+// The caller owns the symmetric slots and streams for the plan's lifetime.
+// Each stream must wait for q_norm exactly once before its first peer copy.
+static ffi::Function MakeShardPublisher(ffi::Shape streams,
+                                        ffi::Shape destinations,
+                                        ffi::Shape markers, int64_t source,
+                                        int64_t generation_address,
+                                        int64_t shard_bytes) {
+  TVM_FFI_ICHECK_EQ(destinations.size(), markers.size());
+  TVM_FFI_ICHECK(destinations.empty() || !streams.empty());
+  TVM_FFI_ICHECK_GT(shard_bytes, 0);
+  return ffi::Function::FromTyped([=](int64_t normalized_event) {
+    for (size_t i = 0; i < destinations.size(); ++i) {
+      auto stream = reinterpret_cast<hggcStream_t>(streams[i % streams.size()]);
+      if (i < streams.size()) {
+        HGGC_RT_CALL(hggcStreamWaitEvent(
+            stream, reinterpret_cast<hggcEvent_t>(normalized_event), 0));
+      }
+      HGGC_RT_CALL(hggcMemcpyAsync(reinterpret_cast<void *>(destinations[i]),
+                                   reinterpret_cast<const void *>(source),
+                                   shard_bytes, hggcMemcpyDefault, stream));
+      // Publishing on the payload stream orders the marker after the data.
+      HGGC_RT_CALL(
+          hggcMemcpyAsync(reinterpret_cast<void *>(markers[i]),
+                          reinterpret_cast<const void *>(generation_address),
+                          sizeof(int64_t), hggcMemcpyDefault, stream));
+    }
+  });
+}
 
 PPUThreadEntry *PPUThreadEntry::ThreadLocal() {
   static thread_local PPUThreadEntry inst;
@@ -238,6 +268,7 @@ public:
 
 TVM_FFI_STATIC_INIT_BLOCK() {
   namespace refl = tvm::ffi::reflection;
+  refl::GlobalDef().def("tl.ppu.MakeShardPublisher", MakeShardPublisher);
   refl::GlobalDef().def_packed("device_api.ppu",
                                [](ffi::PackedArgs args, ffi::Any *rv) {
                                  DeviceAPI *ptr = PPUDeviceAPI::Global();

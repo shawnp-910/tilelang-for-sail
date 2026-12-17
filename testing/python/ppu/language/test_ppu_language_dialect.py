@@ -7,6 +7,9 @@ test_ppu_aiu_load). This copy asserts the post-refactor contract; the
 original case stays skip-listed on PPU boards.
 """
 
+import pytest
+import tilelang
+from tilelang.backend.target import determine_target
 from tilelang.language import common as T_comm
 from tilelang.language.tir.exports import (
     METAL_ONLY_TIR_EXPORTS,
@@ -59,3 +62,23 @@ def test_ppu_language_composes_common_and_supported_intrinsics():
         assert getattr(T, name).__module__ == "tilelang.ppu.language.random"
     for name in ("pdl_sync", "pdl_trigger"):
         assert getattr(T, name).__module__ == "tilelang.ppu.language.pdl"
+
+
+@pytest.mark.parametrize(("arch", "expected"), [("ppu0010", "ppu_10"), ("ppu0015", "ppu_15")])
+def test_ppu_target_accepts_sdk_architecture_names(arch, expected):
+    target = determine_target({"kind": "ppu", "arch": arch}, return_object=True)
+    assert target.kind.name == "ppu"
+    assert str(target.attrs["arch"]) == expected
+
+
+@pytest.mark.parametrize("rank_key", ["src_pe", "dst_pe"])
+def test_ppu_requires_explicit_peer_pointers(rank_key):
+    import tilelang.language as T
+
+    @T.prim_func
+    def remote_copy(src: T.Tensor((32,), T.float32), dst: T.Tensor((32,), T.float32)):
+        with T.Kernel(1, threads=32):
+            T.copy(src, dst, annotations={rank_key: 1})
+
+    with pytest.raises(ValueError, match="requires explicit PPU peer pointers"):
+        tilelang.lower(remote_copy, target={"kind": "ppu", "arch": "ppu_15"})
