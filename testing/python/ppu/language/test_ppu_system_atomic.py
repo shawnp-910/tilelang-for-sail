@@ -54,6 +54,24 @@ def test_ppu_system_atomic_codegen(dtype):
 
 
 @tilelang.testing.requires_ppu
+def test_ppu_system_fence_codegen():
+    from tilescale.ppu import language as TS
+
+    @T.prim_func
+    def publish(payload: T.Tensor((32,), T.int32), flags: T.Tensor((32,), T.int32), epoch: T.int32):
+        with T.Kernel(1, threads=32):
+            lane = T.get_thread_binding()
+            payload[lane] = epoch
+            TS.fence_sys()
+            T.atomic_store(flags[lane], epoch, memory_order="relaxed", scope="system")
+
+    source = tilelang.lower(publish, target={"kind": "ppu", "arch": "ppu_15"}, enable_device_compile=False).kernel_source
+    assert TS.fence_sys is T.fence_sys
+    assert source.count("__threadfence_system()") == 1
+    assert source.index("= epoch;") < source.index("__threadfence_system()") < source.index("PPUSystemAtomicStore(")
+
+
+@tilelang.testing.requires_ppu
 @pytest.mark.parametrize("dtype", ["int32", "uint32", "int64", "uint64", "float32", "float64"])
 def test_ppu_system_atomic_return_codegen(dtype):
     @T.prim_func
@@ -283,13 +301,21 @@ def test_ppu_system_atomic_message_passing(store_order, load_order):
 
 
 @tilelang.testing.requires_ppu_compute_version_ge(1, 5)
-@pytest.mark.parametrize("seq_cst", [False, True])
-@pytest.mark.parametrize("use_add", [False, True])
-def test_ppu_system_atomic_peer_message_passing(seq_cst, use_add):
+@pytest.mark.parametrize(
+    ("store_order", "use_add", "producer_device"),
+    [
+        ("release", False, 0),
+        ("release", True, 0),
+        ("seq_cst", False, 0),
+        ("seq_cst", True, 0),
+        pytest.param("relaxed", False, 0, id="fence-peer-reads"),
+        pytest.param("relaxed", False, 1, id="fence-peer-writes"),
+    ],
+)
+def test_ppu_system_atomic_peer_message_passing(store_order, use_add, producer_device):
     if torch.cuda.device_count() < 2 or not torch.cuda.can_device_access_peer(1, 0):
         pytest.skip("Requires two peer-accessible PPU devices")
-    store_order = "seq_cst" if seq_cst else "release"
-    load_order = "seq_cst" if seq_cst else "acquire"
+    load_order = "seq_cst" if store_order == "seq_cst" else "acquire"
 
     @T.prim_func
     def kernel(pointers: T.Tensor((1,), T.ptr), errors: T.Tensor((1,), T.int32), role: T.int32, rounds: T.int32):
@@ -307,11 +333,14 @@ def test_ppu_system_atomic_peer_message_passing(seq_cst, use_add):
                             polls += 1
                         if ready != 0:
                             if role == 0:
-                                for j in T.serial(16):
-                                    shared[64 + j] = iteration * 16 + j + 1
+                                for j in T.serial(64):
+                                    shared[64 + j] = iteration * 64 + j + 1
                             else:
-                                for j in T.serial(16):
-                                    failures += T.cast(shared[64 + j] != iteration * 16 + j + 1, T.int32)
+                                for j in T.serial(64):
+                                    failures += T.cast(shared[64 + j] != iteration * 64 + j + 1, T.int32)
+                            if store_order == "relaxed":
+                                # Order the payload before publication, and the reader's loads before its acknowledgement.
+                                T.fence_sys()
                             if use_add:
                                 T.atomic_add(shared[0], T.if_then_else(role == 0, 1, -1), memory_order=store_order, scope="system")
                             else:
@@ -339,12 +368,12 @@ def test_ppu_system_atomic_peer_message_passing(seq_cst, use_add):
         # Load the module on both devices before starting the bounded handshake.
         for device in range(2):
             with torch.cuda.device(device):
-                compiled(pointers[device], errors[device], device, 0)
+                compiled(pointers[device], errors[device], int(device != producer_device), 0)
                 torch.cuda.synchronize()
         for _ in range(10):
             for device in range(2):
                 with torch.cuda.device(device):
-                    compiled(pointers[device], errors[device], device, 128)
+                    compiled(pointers[device], errors[device], int(device != producer_device), 128)
             for device in range(2):
                 torch.cuda.synchronize(device)
                 assert errors[device].item() == 0
