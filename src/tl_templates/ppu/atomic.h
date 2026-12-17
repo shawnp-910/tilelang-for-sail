@@ -17,6 +17,28 @@ using cutlass::half_t;
     printf("%s not implemented\n", __PRETTY_FUNCTION__);                       \
     __brkpt();                                                                 \
   }
+// Keep the acquired generation and the following address calculation in
+// one opaque operation. The compiler cannot hoist the load across the wait.
+template <typename Index, typename Token>
+TL_DEVICE Index tl_consume_token(Index index, Token token) {
+  unsigned long long result = static_cast<unsigned long long>(index);
+  asm volatile(""
+               : "+l"(result)
+               : "l"(static_cast<unsigned long long>(token))
+               : "memory");
+  return static_cast<Index>(result);
+}
+
+template <typename Expected, typename Observed>
+TL_DEVICE int tl_wait_timeout(int rank, int slot, Expected epoch,
+                              Observed value) {
+  printf("TileScale wait timeout rank=%d slot=%d epoch=%lld observed=%lld\n",
+         rank, slot, static_cast<long long>(epoch),
+         static_cast<long long>(value));
+  __brkpt();
+  return 0;
+}
+
 template <typename T> struct normalize_atomic_type {
   using type = T;
 };
