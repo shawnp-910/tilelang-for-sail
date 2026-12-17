@@ -45,6 +45,10 @@ def _detect_ppu_target() -> Target | str | None:
 
 
 def normalize_ppu_target(target: TargetLike) -> Target | None:
+    if isinstance(target, dict) and target.get("kind") == "ppu":
+        arch = target.get("arch")
+        if arch in ("ppu0010", "ppu0015"):
+            return Target({**target, "arch": f"ppu_{arch[-2:]}"})
     if not isinstance(target, str) or target.strip() != "ppu":
         return None
     normalized = _ppu_target_from_arch(_detect_ppu_arch())

@@ -343,6 +343,11 @@ def tma_load_2sm(*args):
     return tirx.call_intrin("handle", tirx.op.Op.get("tl.tma_load"), *args, annotations={"use_2cta": 1})
 
 
+def fence_sys():
+    """Order this thread's memory accesses at system scope on SAIL PPU."""
+    return tirx.call_intrin("handle", tirx.op.Op.get("tl.fence_sys"))
+
+
 def fence_proxy_async():
     """Issue a shared memory fence for asynchronous proxy operations.
 
