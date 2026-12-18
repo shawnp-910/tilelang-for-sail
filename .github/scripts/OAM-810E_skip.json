@@ -5601,583 +5601,583 @@
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_scalar_load_sign_extension",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-16-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-16-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-32-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-32-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-4-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-4-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-8-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[load-8-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-16-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-16-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-32-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-32-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-4-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-4-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-8-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_aligned_access_keeps_direct_path[store-8-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_strided_gather_runtime[4-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_strided_gather_runtime[4-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_strided_gather_runtime[8-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_strided_gather_runtime[8-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-16-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-16-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-32-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-32-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-4-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-4-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-8-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-1-True-8-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-16-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-16-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-32-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-32-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-4-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-4-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-8-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[0-2-False-8-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-16-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-16-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-32-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-32-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-4-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-4-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-8-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unaligned_load_uses_logical_indices[1-1-False-8-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[16-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[16-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[32-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[32-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[4-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[4-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[8-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4_wide_unsafe_store_rejected[8-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_load_keeps_direct_path[int4-int8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_load_keeps_direct_path[uint4-uint8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_keeps_direct_path[0-True-2-int4-int8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_keeps_direct_path[0-True-2-uint4-uint8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_keeps_direct_path[2-False-1-int4-int8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_keeps_direct_path[2-False-1-uint4-uint8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_keeps_direct_path[2-True-4-int4-int8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_keeps_direct_path[2-True-4-uint4-uint8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_preserves_neighboring_bytes[int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_aligned_store_preserves_neighboring_bytes[uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_broadcast_runtime[int4--3]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_broadcast_runtime[uint4-13]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[int4-broadcast]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[int4-ramp]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[int4-scalar_load]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[int4-shuffle]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[uint4-broadcast]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[uint4-ramp]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[uint4-scalar_load]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_constructor_codegen[uint4-shuffle]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_copy_round_trip[int4-int8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_copy_round_trip[uint4-uint8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_distinct_lane_runtime[int4--3-237]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_distinct_lane_runtime[uint4-2-50]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_gather_uses_logical_indices[0-1-True-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_gather_uses_logical_indices[0-1-True-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_gather_uses_logical_indices[0-2-False-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_gather_uses_logical_indices[0-2-False-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_gather_uses_logical_indices[1-1-False-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_gather_uses_logical_indices[1-1-False-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_lane_select_codegen[int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_lane_select_codegen[uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_strided_gather_runtime[int4-values0-40]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_strided_gather_runtime[uint4-values1-49]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_symbolic_aligned_load_keeps_direct_path[int4-int8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_symbolic_aligned_load_keeps_direct_path[uint4-uint8_t]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[0-1-True-1-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[0-1-True-1-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[0-2-False-1-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[0-2-False-1-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[1-1-False-1-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[1-1-False-1-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[1-1-True-2-int4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_2994.py",
     "test_filter": "test_packed_int4x2_unsafe_store_rejected[1-1-True-2-uint4]",
     "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
+    "reason": "Mirror in testing/python/ppu/issue/test_ppu_issue_2994.py: its 97 nodes pass on PPU with the packed int4 codegen and the vector-load assembly fix, which emits tl_pack_int4x2/tl_pack_uint4x2 instead of the make_int8_t the PPU SDK does not declare; the upstream copy stays skipped for its CUDA gate"
   },
   {
     "file_path": "testing/python/issue/test_tilelang_issue_3021.py",

@@ -687,6 +687,20 @@ TL_DEVICE uint8_t tl_pack_uint4x2(unsigned int low, unsigned int high) {
   return static_cast<uint8_t>((low & 0xF) | ((high & 0xF) << 4));
 }
 
+TL_DEVICE int16_t tl_pack_int4x4(int v0, int v1, int v2, int v3) {
+  unsigned int packed = (static_cast<unsigned int>(v0) & 0xF) |
+                        ((static_cast<unsigned int>(v1) & 0xF) << 4) |
+                        ((static_cast<unsigned int>(v2) & 0xF) << 8) |
+                        ((static_cast<unsigned int>(v3) & 0xF) << 12);
+  return static_cast<int16_t>(packed);
+}
+
+TL_DEVICE uint16_t tl_pack_uint4x4(unsigned int v0, unsigned int v1,
+                                   unsigned int v2, unsigned int v3) {
+  return static_cast<uint16_t>((v0 & 0xF) | ((v1 & 0xF) << 4) |
+                               ((v2 & 0xF) << 8) | ((v3 & 0xF) << 12));
+}
+
 TL_DEVICE int tl_int4_packed_load(const signed char *packed, int idx) {
   unsigned char byte = static_cast<unsigned char>(packed[idx >> 1]);
   unsigned int shift = (idx & 1) * 4;

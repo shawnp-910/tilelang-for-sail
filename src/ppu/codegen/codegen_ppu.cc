@@ -37,6 +37,13 @@ bool IsValidCPAsyncTransferBytes(int64_t bytes) {
   return bytes == 4 || bytes == 8 || bytes == 16;
 }
 
+bool IsProvablyDivisible(const PrimExpr &expr, int64_t divisor) {
+  ICHECK_GT(divisor, 0);
+  arith::Analyzer analyzer;
+  arith::ModularSet modular_set = analyzer.modular_set(expr);
+  return modular_set->coeff % divisor == 0 && modular_set->base % divisor == 0;
+}
+
 std::optional<DataType> GetAccessPtrElementType(const PrimExpr &expr) {
   const auto *ptr_call = expr.as<CallNode>();
   if (ptr_call == nullptr) {
@@ -1004,6 +1011,11 @@ void CodeGenTileLangPPU::PrintType(DataType t, std::ostream &os) { // NOLINT(*)
           os << "char";
         }
         return;
+      } else if (t.lanes() == 2) {
+        // Two packed 4-bit lanes occupy exactly one byte.
+        enable_int8_ = true;
+        os << "int8_t";
+        return;
       } else if (t.lanes() == 4) {
         os << "int16_t";
         return;
@@ -1018,7 +1030,10 @@ void CodeGenTileLangPPU::PrintType(DataType t, std::ostream &os) { // NOLINT(*)
         os << "int4";
         return;
       } else if (t.lanes() == 64) {
-        os << "int8";
+        // 256 bits; the PPU SDK has no (u)int8 vector type, use (u)longlong4
+        // like int8x32 (mirrors CUDA codegen_cuda.cc:1021-1025; hggc 256-bit
+        // vectors are longlong4 / ulonglong4 / double4).
+        os << "longlong4";
         return;
       } else {
         LOG(FATAL) << "Cannot convert type " << t << " to HGGC type!";
@@ -1138,8 +1153,13 @@ void CodeGenTileLangPPU::PrintType(DataType t, std::ostream &os) { // NOLINT(*)
 
 void CodeGenTileLangPPU::PrintVecConstructor(DataType t,
                                              std::ostream &os) { // NOLINT(*)
-  if ((t.is_int() || t.is_uint()) && t.bits() == 4 && t.lanes() == 2) {
-    os << (t.is_uint() ? "tl_pack_uint4x2" : "tl_pack_int4x2");
+  if ((t.is_int() || t.is_uint()) && t.bits() == 4 &&
+      (t.lanes() == 2 || t.lanes() == 4)) {
+    if (t.lanes() == 2) {
+      os << (t.is_uint() ? "tl_pack_uint4x2" : "tl_pack_int4x2");
+    } else {
+      os << (t.is_uint() ? "tl_pack_uint4x4" : "tl_pack_int4x4");
+    }
     return;
   }
   if (t.is_float4_e2m1fn() && t.lanes() >= 2) {
@@ -1386,7 +1406,23 @@ void CodeGenTileLangPPU::PrintVecElemLoad(const std::string &vec, DataType t,
   ICHECK(i >= 0 && i < 256 / t.bits())
       << "i: " << i << " t: " << t << " t.bits(): " << t.bits()
       << " t.lanes(): " << t.lanes();
-  if (t.bits() == 8 && (t.is_int() || t.is_uint())) {
+  bool is_packed_int4 = t.bits() == 4 && (t.is_int() || t.is_uint());
+  if (is_packed_int4) {
+    // Packed 4-bit lanes live two-per-byte inside the declared carrier
+    // (int4x2 -> int8_t, int4x4 -> int16_t, int4x8 -> int, ...);
+    // extract lane i from byte i/2, nibble i%2 (sign-extend for int4).
+    std::ostringstream packed_byte;
+    packed_byte << "((const unsigned char*)(&(" << vec << ")))[" << i / 2
+                << "]";
+    int shift = i % 2 * 4;
+    if (t.is_uint()) {
+      os << "((static_cast<unsigned int>(" << packed_byte.str() << ") >> "
+         << shift << ") & 0x0fu)";
+    } else {
+      os << "((static_cast<int>((static_cast<unsigned int>("
+         << packed_byte.str() << ") >> " << shift << ") & 0x0fu) ^ 8) - 8)";
+    }
+  } else if (t.bits() == 8 && (t.is_int() || t.is_uint())) {
     std::string type_name = t.is_int() ? "char" : "unsigned char";
     if (t.lanes() == 2 || t.lanes() == 3) {
       os << vec << "." << access[i % t.lanes()];
@@ -1476,7 +1512,22 @@ void CodeGenTileLangPPU::PrintVecElemStore(const std::string &vec, DataType t,
   this->PrintIndent();
   static const char access[] = {'x', 'y', 'z', 'w'};
   ICHECK(i >= 0 && i < 256 / t.bits());
-  if (t.bits() == 8 && (t.is_int() || t.is_uint())) {
+  bool is_packed_int4 = t.bits() == 4 && (t.is_int() || t.is_uint());
+  if (is_packed_int4) {
+    // Packed 4-bit lanes live two-per-byte inside the declared carrier;
+    // write lane i into byte i/2, nibble i%2.
+    std::ostringstream packed_byte;
+    packed_byte << "((unsigned char*)(&(" << vec << ")))[" << i / 2 << "]";
+    stream << packed_byte.str() << " = ";
+    // Packed vector temporaries are initialized in ascending lane order.
+    // Each even lane starts a new byte; each odd lane preserves the low
+    // nibble written immediately before it.
+    if (i % 2 != 0) {
+      stream << "(" << packed_byte.str() << " & 0x0fu) | ";
+    }
+    stream << "((static_cast<unsigned int>(" << value << ") & 0x0fu) << "
+           << i % 2 * 4 << ");\n";
+  } else if (t.bits() == 8 && (t.is_int() || t.is_uint())) {
     if (t.lanes() == 2 || t.lanes() == 3) {
       stream << vec << '.' << access[i % t.lanes()] << "="
              << "(" << value << ");\n";
@@ -4739,10 +4790,14 @@ void CodeGenTileLangPPU::VisitExpr_(const RampNode *op, std::ostream &os) {
 
   // ICHECK_LE(lanes, 8) << "Translate Ramp Node " << GetRef<Ramp>(op)
   //                    << "error: " << lanes << " exceeds max ramp lanes 8.";
-  bool is_packed_int4x2 = (op->dtype.is_int() || op->dtype.is_uint()) &&
-                          op->dtype.bits() == 4 && op->dtype.lanes() == 2;
+  // Packed 4-bit ramps of 2/4 lanes use the tl_pack_* constructors: the
+  // generic make_<carrier> path would emit make_int8_t/make_int16_t calls,
+  // which the PPU SDK does not declare.
+  bool is_packed_int4_small =
+      (op->dtype.is_int() || op->dtype.is_uint()) && op->dtype.bits() == 4 &&
+      (op->dtype.lanes() == 2 || op->dtype.lanes() == 4);
   os << "(";
-  if (is_packed_int4x2) {
+  if (is_packed_int4_small) {
     PrintVecConstructor(op->dtype, os);
   } else {
     os << "make_";
@@ -4770,18 +4825,29 @@ void CodeGenTileLangPPU::VisitExpr_(const BufferLoadNode *op,
   Var buffer_var = op->buffer->data;
   DataType element_dtype = op->buffer->dtype;
 
-  if ((element_dtype == DataType::Int(4) ||
-       element_dtype == DataType::UInt(4)) &&
-      element_dtype.is_scalar() && value_dtype.is_scalar()) {
-    std::string idx_str = PrintExpr(index);
-    std::string vid = GetVarID(buffer_var.get());
+  const bool is_packed_int4_buffer = (element_dtype == DataType::Int(4) ||
+                                      element_dtype == DataType::UInt(4)) &&
+                                     element_dtype.is_scalar();
+  const bool is_packed_int4_vector = is_packed_int4_buffer &&
+                                     value_dtype.lanes() > 1 &&
+                                     value_dtype.element_of() == element_dtype;
+  const bool is_packed_int4x2 =
+      is_packed_int4_vector && value_dtype.lanes() == 2;
+
+  std::string vid = GetVarID(buffer_var.get());
+  auto print_packed_int4_load = [&](const std::string &idx_str,
+                                    std::ostream &stream) {
     if (element_dtype.is_uint()) {
-      os << "tl_uint4_packed_load((const unsigned char*)" << vid << ", "
-         << idx_str << ")";
+      stream << "tl_uint4_packed_load((const unsigned char*)" << vid << ", "
+             << idx_str << ")";
     } else {
-      os << "tl_int4_packed_load((const signed char*)" << vid << ", " << idx_str
-         << ")";
+      stream << "tl_int4_packed_load((const signed char*)" << vid << ", "
+             << idx_str << ")";
     }
+  };
+
+  if (is_packed_int4_buffer && value_dtype.is_scalar()) {
+    print_packed_int4_load(PrintExpr(index), os);
     return;
   }
 
@@ -4813,43 +4879,79 @@ void CodeGenTileLangPPU::VisitExpr_(const BufferLoadNode *op,
     arith::PVar<PrimExpr> base;
     int ramp_lanes = value_dtype.lanes() / element_dtype.lanes();
     if (arith::ramp(base, 1, ramp_lanes).Match(index)) {
-      const RampNode *ramp = index.as<RampNode>();
-      ICHECK(ramp);
       can_vector_load = true;
-      // arith::ModularSet me = arith::Analyzer().modular_set(ramp->base);
-      // The condition: {k * coeff + base} divisible by the alignment for any k
-      // if (me->coeff % op->dtype.lanes() == 0 && me->base % op->dtype.lanes()
-      // == 0) {
-      //   can_vector_load = true;
-      // }
+
+      // A direct packed int4/uint4 vector load reinterprets the underlying
+      // bytes as one vector carrier, so its logical base must be aligned to
+      // the full vector lane count.
+      if (is_packed_int4_vector) {
+        can_vector_load = IsProvablyDivisible(base.Eval(), value_dtype.lanes());
+      }
     }
 
     if (can_vector_load) {
       std::string ref = GetVecLoad(op->dtype, op->buffer.get(), base.Eval());
       HandleVolatileLoads(ref, op, os);
     } else {
+      if (is_packed_int4_vector && !is_packed_int4x2) {
+        // A packed vector load that cannot use a directly aligned carrier is
+        // still safe to scalarize: loads do not introduce byte-level
+        // read-modify-write races. Load each logical nibble and assemble the
+        // carrier in a temporary.
+        std::string result = name_supply_->FreshName("_");
+        this->PrintIndent();
+        this->PrintType(value_dtype, stream);
+        stream << ' ' << result << ";\n";
+        int ssa_scope = BeginScope();
+        const RampNode *ramp = index.as<RampNode>();
+        std::string sindex;
+        if (ramp == nullptr) {
+          sindex = SSAGetID(PrintExpr(index), index.dtype());
+        }
+        for (int i = 0; i < lanes; ++i) {
+          std::ostringstream lane_index;
+          if (ramp != nullptr) {
+            PrimExpr lane =
+                arith::Analyzer().Simplify(ramp->base + ramp->stride * i);
+            lane_index << PrintExpr(lane);
+          } else {
+            PrintVecElemLoad(sindex, index.dtype(), i, lane_index);
+          }
+          std::ostringstream lane_value;
+          print_packed_int4_load(lane_index.str(), lane_value);
+          PrintVecElemStore(result, value_dtype, i, lane_value.str());
+        }
+        EndScope(ssa_scope);
+        os << result;
+        return;
+      }
       std::ostringstream svalue_expr;
       std::string sindex = SSAGetID(PrintExpr(index), index.dtype());
-      std::string vid = GetVarID(buffer_var.get());
       DataType elem_type = op->dtype.element_of();
       for (int i = 0; i < lanes; ++i) {
         std::ostringstream value_temp;
-        if (!HandleTypeMatch(buffer_var.get(), elem_type)) {
-          value_temp << "((";
-          if (buffer_var.get()->dtype.is_handle()) {
-            auto it = alloc_storage_scope_.find(buffer_var.get());
-            if (it != alloc_storage_scope_.end()) {
-              PrintStorageScope(it->second, value_temp);
-            }
-          }
-          PrintType(elem_type, value_temp);
-          value_temp << "*)" << vid << ')';
+        if (is_packed_int4x2) {
+          std::ostringstream lane_index;
+          PrintVecElemLoad(sindex, index.dtype(), i, lane_index);
+          print_packed_int4_load(lane_index.str(), value_temp);
         } else {
-          value_temp << vid;
+          if (!HandleTypeMatch(buffer_var.get(), elem_type)) {
+            value_temp << "((";
+            if (buffer_var.get()->dtype.is_handle()) {
+              auto it = alloc_storage_scope_.find(buffer_var.get());
+              if (it != alloc_storage_scope_.end()) {
+                PrintStorageScope(it->second, value_temp);
+              }
+            }
+            PrintType(elem_type, value_temp);
+            value_temp << "*)" << vid << ')';
+          } else {
+            value_temp << vid;
+          }
+          value_temp << '[';
+          PrintVecElemLoad(sindex, index.dtype(), i, value_temp);
+          value_temp << ']';
         }
-        value_temp << '[';
-        PrintVecElemLoad(sindex, index.dtype(), i, value_temp);
-        value_temp << ']';
         PrintVecElemLoadExpr(op->dtype, i, value_temp.str(), svalue_expr);
       }
       os << svalue_expr.str();
@@ -4916,7 +5018,24 @@ void CodeGenTileLangPPU::VisitStmt_(const BufferStoreNode *op) {
   } else {
     arith::PVar<PrimExpr> base;
     int ramp_lanes = value_dtype.lanes() / element_dtype.lanes();
-    if (arith::ramp(base, 1, ramp_lanes).Match(index_expr)) {
+    bool is_unit_stride_ramp =
+        arith::ramp(base, 1, ramp_lanes).Match(index_expr);
+    const bool is_packed_int4_buffer = (element_dtype == DataType::Int(4) ||
+                                        element_dtype == DataType::UInt(4)) &&
+                                       element_dtype.is_scalar();
+    const bool is_packed_int4_vector =
+        is_packed_int4_buffer && value_dtype.lanes() > 1 &&
+        value_dtype.element_of() == element_dtype;
+    if (is_packed_int4_vector &&
+        (!is_unit_stride_ramp ||
+         !IsProvablyDivisible(base.Eval(), value_dtype.lanes()))) {
+      LOG(FATAL)
+          << "Packed int4/uint4 vector stores require a unit-stride ramp "
+             "with a logical base provably divisible by the vector lane "
+             "count, but got "
+          << index_expr;
+    }
+    if (is_unit_stride_ramp) {
       std::string value = this->PrintExpr(op->value);
       this->PrintVecStore(op->buffer.get(), value_dtype, base.Eval(), value);
     } else {
@@ -5126,6 +5245,72 @@ void CodeGenTileLangPPU::VisitExpr_(const ShuffleNode *op,
          << "((" << u64 << ")(" << u32 << ")(" << scalars[i + 1] << ") << 32)";
     }
     os << ')';
+    return;
+  }
+
+  // Packed 4-bit vectors live inside opaque integer/vector carriers (int8_t,
+  // int16_t, int, int2, int4, longlong4) whose lane extraction in
+  // PrintVecElemLoad takes the address of the carrier.  CodeGenC's fallback
+  // passes raw rvalue expressions like `(tl_pack_int4x4(...))` directly to
+  // PrintVecElemLoad (illegal `&` on rvalue), subscripts multi-vector sources
+  // with `vec[i]`, and emits undeclared `make_<carrier>(...)` for lanes > 4.
+  // Bind every packed 4-bit vector source to an SSA lvalue first, extract
+  // lanes through PrintVecElemLoad, and assemble wide results via a temporary.
+  auto is_packed_int4_vec = [](DataType dt) {
+    return (dt.is_int() || dt.is_uint()) && dt.bits() == 4 && dt.lanes() > 1;
+  };
+  bool has_packed_int4_vec_src = false;
+  for (const PrimExpr &vec : op->vectors) {
+    if (is_packed_int4_vec(vec.dtype())) {
+      has_packed_int4_vec_src = true;
+      break;
+    }
+  }
+  if (has_packed_int4_vec_src || is_packed_int4_vec(t)) {
+    std::vector<std::string> concat_vec;
+    for (const PrimExpr &vec : op->vectors) {
+      if (vec.dtype().lanes() == 1) {
+        concat_vec.push_back(PrintExpr(vec));
+      } else {
+        std::string vec_id = SSAGetID(PrintExpr(vec), vec.dtype());
+        for (int j = 0; j < vec.dtype().lanes(); ++j) {
+          std::ostringstream s;
+          PrintVecElemLoad(vec_id, vec.dtype(), j, s);
+          concat_vec.push_back(s.str());
+        }
+      }
+    }
+    auto get_index = [&](const PrimExpr &idx) -> int64_t {
+      ICHECK(idx->IsInstance<IntImmNode>())
+          << "ShuffleNode indices must be constants at codegen time, got "
+          << idx;
+      int64_t k = Downcast<IntImm>(idx)->value;
+      ICHECK_GE(k, 0);
+      ICHECK_LT(k, static_cast<int64_t>(concat_vec.size()));
+      return k;
+    };
+    if (op->indices.size() == 1) {
+      os << concat_vec[get_index(op->indices[0])];
+    } else if (t.lanes() == 2 || t.lanes() == 4) {
+      PrintVecConstructor(t, os);
+      os << '(';
+      for (size_t i = 0; i < op->indices.size(); ++i) {
+        if (i != 0)
+          os << ", ";
+        os << concat_vec[get_index(op->indices[i])];
+      }
+      os << ')';
+    } else {
+      std::string result = name_supply_->FreshName("_");
+      this->PrintIndent();
+      this->PrintType(t, stream);
+      stream << ' ' << result << ";\n";
+      for (size_t i = 0; i < op->indices.size(); ++i) {
+        PrintVecElemStore(result, t, static_cast<int>(i),
+                          concat_vec[get_index(op->indices[i])]);
+      }
+      os << result;
+    }
     return;
   }
 
@@ -5628,7 +5813,15 @@ void CodeGenTileLangPPU::PrintVecElemLoadExpr(DataType t, int i,
   }
 
   if (i == 0) {
-    if (t.is_float4_e2m1fn() || t.is_float8()) {
+    // Packed 4-bit 2-lane vectors must go through tl_pack_{int,uint}4x2:
+    // PrintType(int4x2) is int8_t, so the generic make_<carrier> path would
+    // emit an undeclared make_int8_t / make_uint8_t call.  Wider packed 4-bit
+    // vector loads (lanes >= 4) are scalarized via a temporary in BufferLoad
+    // before reaching this path; 2-lane Ramp and Broadcast route to
+    // PrintVecConstructor directly (4-lane Broadcast uses shift/bit-packing).
+    bool is_packed_int4x2 =
+        (t.is_int() || t.is_uint()) && t.bits() == 4 && t.lanes() == 2;
+    if (t.is_float4_e2m1fn() || t.is_float8() || is_packed_int4x2) {
       PrintVecConstructor(t, os);
     } else {
       os << "make_";
