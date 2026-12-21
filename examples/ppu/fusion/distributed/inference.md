@@ -62,7 +62,6 @@ torchrun --standalone --nproc-per-node=8 --numa-binding=exclusive \
 
 `--reverse` 交换工作区分配和捕图顺序。比较两种顺序下的逐轮结果，分别统计较快的轮数与各轮分位数的中位数。性能采样不含路由网络、编译和捕图。大尺寸时先确认对称内存足以容纳两份执行计划。
 
-
 ## 对端原语和内核计时
 
 [Mailbox](../../../../tilescale/ppu/kernels/native/peer.py) 使用组内 rank 和对称地址映射。每个收件箱同一时刻只允许一个写者。调用 `put_nbi` 或 `get_nbi` 后保留本地张量，`quiet` 将调用流排在传输流之后。`put_signal` 在数据写完后用 release 发布单调增加的正整数，接收方用 `wait_until` 取得对应信号。所有成员按同一顺序调用 `team_sync` 再复用空间。设备端可用 `device_header()` 定位 [peer.h](../../../../tilescale/ppu/kernels/native/peer.h)。这些操作依赖可直接访问的映射，使用 CTA 协作读写和系统级原子操作。没有映射的跨机通信请用下方进程组版本。
@@ -137,7 +136,6 @@ done
 ```
 
 每轮更换输入、分数，并核对输出。报告中的 `max_relative_l2` 为各 rank 相对原 BF16 输出的 L2 误差最大值。此合成用例要求该值小于 7%。计时涵盖量化、两次通信、两次投影、激活和加权合并，不含路由网络、建计划、编译和捕图。比较各轮 P50、P95 的中位数，并检查逐轮波动。
-
 
 ## 回归对照
 
