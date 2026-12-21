@@ -705,7 +705,7 @@ jobs:
           nproc_per_node: 1
           node_selector: "board-type=${{ matrix.board }}"
           namespace: ppu-sched
-          host_volumes: /nas_aisw:/nas_aisw,/wl_nas:/mnt/wl_nas
+          host_volumes: /nas_aisw:/nas_aisw:ro,/wl_nas:/mnt/wl_nas:ro
           extra_env: BOARD_TYPE=${{ matrix.board }}
           timeout_minutes: 300
           command: |
@@ -756,7 +756,7 @@ jobs:
             TEST_RC=${TEST_RC:-0}
 
             # ---- Copy results to NAS ----
-            NAS_RESULT_DIR="/mnt/wl_nas/devops/tilelang-ci/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.board }}"
+            NAS_RESULT_DIR="/mnt/wl_nas/devops/${{ github.run_id }}-${{ github.run_attempt }}/tilelang-ci/${{ matrix.board }}"
             mkdir -p "$NAS_RESULT_DIR"
             cp test_result.xml "$NAS_RESULT_DIR/" 2>/dev/null || true
             # Propagate original test exit code
@@ -767,7 +767,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          NAS_RESULT_DIR="/wl_nas/devops/tilelang-ci/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.board }}"
+          NAS_RESULT_DIR="/wl_nas/devops/${{ github.run_id }}-${{ github.run_attempt }}/tilelang-ci/${{ matrix.board }}"
           python3 .github/scripts/report_test_results.py \
             --xml "$NAS_RESULT_DIR/test_result.xml" \
             --title "TileLang PPU Test Results (${{ matrix.board }})" \
