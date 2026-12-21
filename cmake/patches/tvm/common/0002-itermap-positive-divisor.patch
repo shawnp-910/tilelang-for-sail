@@ -1,0 +1,31 @@
+diff --git a/src/arith/iter_affine_map.cc b/src/arith/iter_affine_map.cc
+--- a/src/arith/iter_affine_map.cc
++++ b/src/arith/iter_affine_map.cc
+@@ -1894,6 +1894,12 @@
+   // We handle scale!=1 in above code, hence we only consider floordiv(x, rhs) below
+   // where x=floormod(floordiv(iter, lower_factor), extent) + base
+ 
++  if (analyzer_->CanProveLess(rhs, 1)) {
++    ErrorLogger(this) << "Cannot represent as IterMap: the divisor " << rhs
++                      << " of FloorDiv is not positive.";
++    return PrimExpr();
++  }
++
+   auto pair = PadDividendToDivisor(lhs, base, rhs);
+   IterSplitExpr padded = pair.first;
+   PrimExpr left_pad = pair.second;
+diff --git a/src/arith/iter_affine_map.cc b/src/arith/iter_affine_map.cc
+--- a/src/arith/iter_affine_map.cc
++++ b/src/arith/iter_affine_map.cc
+@@ -2009,6 +2009,11 @@
+ 
+   // We handle scale!=1 in above code, hence we only consider floormod(x, rhs) below
+   // where x=floormod(floordiv(iter, lower_factor), extent) + base
++  if (analyzer_->CanProveLess(rhs, 1)) {
++    ErrorLogger(this) << "Cannot represent as IterMap: the divisor " << rhs
++                      << " of FloorMod is not positive.";
++    return PrimExpr();
++  }
+   PrimExpr source_upper_bound = lhs->source->extent;
+   auto origin_it = padded_origin_map_.find(lhs->source);
+   if (origin_it != padded_origin_map_.end()) {

@@ -1,6 +1,7 @@
 // PPU: native HGGC runtime module — uses hg* driver APIs and hggc* runtime APIs
 // directly.
 #include "codegen_ppu.h"
+#include "codegen_ppu_utils.h"
 #include "config.h"
 #include "runtime/pack_args.h"
 #include "runtime/thread_storage_scope.h"
@@ -396,30 +397,6 @@ static ffi::Module PPUModuleLoadFromBytes(const ffi::Bytes &bytes) {
 // ---------------------------------------------------------------------------
 // Helper functions (from original rt_mod_ppu.cc)
 // ---------------------------------------------------------------------------
-static std::string GetDeviceGlobalSymbol(const GlobalVar &gvar,
-                                         const tirx::PrimFunc &f) {
-  if (auto global_symbol = f->GetAttr<String>(tvm::attr::kGlobalSymbol)) {
-    return static_cast<std::string>(global_symbol.value());
-  }
-  return gvar->name_hint;
-}
-
-static void ValidateUniqueDeviceGlobalSymbols(const IRModule &mod) {
-  std::unordered_map<std::string, std::string> symbol_to_gvar;
-  for (auto kv : mod->functions) {
-    ICHECK(kv.second->IsInstance<tirx::PrimFuncNode>())
-        << "Can only lower IR Module with PrimFuncs";
-    auto gvar = Downcast<GlobalVar>(kv.first);
-    auto f = Downcast<tirx::PrimFunc>(kv.second);
-    std::string global_symbol = GetDeviceGlobalSymbol(gvar, f);
-    auto [it, inserted] =
-        symbol_to_gvar.emplace(global_symbol, gvar->name_hint);
-    ICHECK(inserted) << "Duplicate PPU kernel global_symbol `" << global_symbol
-                     << "` found on PrimFuncs `" << it->second << "` and `"
-                     << gvar->name_hint << "`.";
-  }
-}
-
 static Map<String, runtime::FunctionInfo> ExtractFuncInfo(const IRModule &mod) {
   Map<String, runtime::FunctionInfo> fmap;
   for (auto kv : mod->functions) {
@@ -519,51 +496,12 @@ Module BuildTileLangPPU(IRModule mod, Target target) {
 }
 
 // ---------------------------------------------------------------------------
-// BuildTileLangPPUWithoutCompile — source-only, no binary
-// ---------------------------------------------------------------------------
-Module BuildTileLangPPUWithoutCompile(IRModule mod, Target target) {
-  bool output_ssa = false;
-  CodeGenTileLangPPU cg;
-  cg.Init(output_ssa);
-  cg.SetEmitLineDirectives(tl::tl_config::EmitLineDirectivesEnabled());
-
-  ValidateUniqueDeviceGlobalSymbols(mod);
-  if (const auto f = Function::GetGlobal("tilelang_callback_ppu_validate")) {
-    (*f)(mod, target);
-  }
-
-  for (auto kv : mod->functions) {
-    ICHECK(kv.second->IsInstance<PrimFuncNode>())
-        << "CodeGenTileLangPPU: Can only take PrimFunc";
-    auto gvar = Downcast<GlobalVar>(kv.first);
-    auto f = Downcast<PrimFunc>(kv.second);
-    auto calling_conv = f->GetAttr<Integer>(tvm::attr::kCallingConv);
-    ICHECK(calling_conv == CallingConv::kDeviceKernelLaunch);
-    cg.AddFunction(gvar, f);
-  }
-
-  std::string code = cg.Finish();
-  if (const auto f = Function::GetGlobal("tilelang_callback_ppu_postproc")) {
-    code = (*f)(code, target).cast<std::string>();
-  }
-
-  Map<String, String> source_map;
-  source_map.Set("ppu", code);
-
-  static constexpr const char kDummy[] = "hgbin";
-  return PPUModuleCreate(Bytes(kDummy, sizeof(kDummy) - 1), String("hgbin"),
-                         ExtractFuncInfo(mod), source_map);
-}
-
-// ---------------------------------------------------------------------------
 // FFI registration
 // ---------------------------------------------------------------------------
 TVM_FFI_STATIC_INIT_BLOCK() {
   namespace refl = tvm::ffi::reflection;
   refl::GlobalDef()
       .def("target.build.tilelang_ppu", BuildTileLangPPU)
-      .def("target.build.tilelang_ppu_without_compile",
-           BuildTileLangPPUWithoutCompile)
       .def("ffi.Module.create.ppu",
            [](ffi::Bytes code, ffi::String fmt,
               ffi::Map<ffi::String, runtime::FunctionInfo> fmap,

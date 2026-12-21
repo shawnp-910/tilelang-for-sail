@@ -8,6 +8,7 @@ kernels through the HGGC driver.
 
 from __future__ import annotations
 import logging
+import threading
 from typing import Any
 from collections.abc import Callable
 
@@ -97,6 +98,8 @@ class HGRTCKernelAdapter(BaseKernelAdapter):
         self.kernels = {}
         for name in self.function_names:
             self.kernels[name] = self.lib_generator.get_kernel(name)
+        self._device_lock = threading.Lock()
+        self._execution_device = self.lib_generator._device_id
 
         self._post_init()
 
@@ -155,6 +158,8 @@ class HGRTCKernelAdapter(BaseKernelAdapter):
         adapter.kernels = {}
         for name in adapter.function_names:
             adapter.kernels[name] = adapter.lib_generator.get_kernel(name)
+        adapter._device_lock = threading.Lock()
+        adapter._execution_device = adapter.lib_generator._device_id
 
         adapter._post_init()
         return adapter
@@ -255,9 +260,30 @@ class HGRTCKernelAdapter(BaseKernelAdapter):
         """Get the cached host-side source code."""
         return self._load_cached_text_source("host_func", "_host_kernel_source_path")
 
-    def _forward_from_prebuild_lib(self, *args, stream: int | None = None):
+    def _ensure_execution_device(self, device: int | None):
+        if device is None:
+            device = 0
+        if device == self._execution_device:
+            return
+        self.lib_generator.unload(strict=True)
+        # The old handles are invalid as soon as unload succeeds.
+        self._execution_device = None
+        self.kernels = {}
+        self.lib_generator._device_id = device
+        try:
+            self.lib_generator._load_module(self.lib_generator.libpath)
+            kernels = {name: self.lib_generator.get_kernel(name) for name in self.function_names}
+        except Exception:
+            self.lib_generator.unload()
+            raise
+        self.kernels = kernels
+        self._execution_device = device
+
+    def _forward_from_prebuild_lib(self, *args, device: int | None = None, stream: int | None = None):
         """Low-level function to call the compiled PPU kernel."""
-        return self.pymodule.call(self.kernels, *args, stream=stream)
+        with self._device_lock:
+            self._ensure_execution_device(device)
+            return self.pymodule.call(self.kernels, *args, ppu_device=device, stream=stream)
 
     def _wrap_forward_from_prebuild_lib(self, *ins: Any, stream: int | None = None):
         """High-level wrapper for kernel execution.
@@ -288,6 +314,7 @@ class HGRTCKernelAdapter(BaseKernelAdapter):
             ins_idx += 1
 
         first_tensor = next((value for value in param_values if isinstance(value, torch.Tensor)), None)
+        device = first_tensor.device if first_tensor is not None else torch.cuda.current_device()
 
         # Allocate output tensors in their PrimFunc parameter positions.
         for i in range(len(self.params)):
@@ -300,7 +327,6 @@ class HGRTCKernelAdapter(BaseKernelAdapter):
                         shape.append(self._resolve_dynamic_symbolic_value(s, param_values))
                     else:  # Already converted to Python int during initialization
                         shape.append(s)
-                device = first_tensor.device if first_tensor is not None else torch.cuda.current_device()
                 tensor = torch.empty(*shape, dtype=dtype, device=device)
                 param_values[i] = tensor
 
@@ -310,12 +336,10 @@ class HGRTCKernelAdapter(BaseKernelAdapter):
             if ref_id != 2:
                 args.append(self._resolve_dynamic_symbolic_value(symbol, param_values))
 
-        # The HGGC driver launches on the default stream when no explicit
-        # stream handle is given.
         if stream is None:
-            stream = 0
+            stream = torch.cuda.current_stream(device).cuda_stream
 
-        self._forward_from_prebuild_lib(*args, stream=stream)
+        self._forward_from_prebuild_lib(*args, device=device.index if isinstance(device, torch.device) else device, stream=stream)
 
         if len(self.result_idx) == 1:
             return args[self.result_idx[0]]

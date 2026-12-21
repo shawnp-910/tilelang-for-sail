@@ -26,8 +26,8 @@ def register_hip_postproc(func: Callable[[str, Target], str], override: bool = T
     tvm_ffi.register_global_func("tilelang_callback_hip_postproc", f=func, override=override)
 
 
-def register_hggc_postproc(func: Callable[[str, Target], str], override: bool = True):
-    """Register a post-processing function for HGGC code generation.
+def register_ppu_postproc(func: Callable[[str, Target], str], override: bool = True):
+    """Register a post-processing function for PPU code generation.
 
     Args:
         func: A callable that takes generated code (str) and target (Target) as input,
@@ -195,17 +195,17 @@ def register_metal_postproc_callback(func: Callable | bool = None, override: boo
     raise TypeError("Invalid decorator usage")
 
 
-def register_hggc_postproc_callback(func: Callable | bool = None, override: bool = True):
-    """Decorator for registering HGGC post-processing callback function.
+def register_ppu_postproc_callback(func: Callable | bool = None, override: bool = True):
+    """Decorator for registering a PPU post-processing callback.
 
     Can be used with or without parentheses:
-        @register_hggc_postproc_callback
+        @register_ppu_postproc_callback
         def func(code, target): ...
 
-        @register_hggc_postproc_callback()
+        @register_ppu_postproc_callback()
         def func(code, target): ...
 
-        @register_hggc_postproc_callback(override=False)
+        @register_ppu_postproc_callback(override=False)
         def func(code, target): ...
 
     Args:
@@ -213,16 +213,21 @@ def register_hggc_postproc_callback(func: Callable | bool = None, override: bool
         override: Whether to override existing registered function. Defaults to True.
     """
     if callable(func):
-        register_hggc_postproc(func, override)
+        register_ppu_postproc(func, override)
         return func
 
     if func is None or isinstance(func, bool):
         _override = func if isinstance(func, bool) else override
 
         def _register(fn: Callable[[str, Target], str]):
-            register_hggc_postproc(fn, _override)
+            register_ppu_postproc(fn, _override)
             return fn
 
         return _register
 
     raise TypeError("Invalid decorator usage")
+
+
+# Compatibility with the original HGGC spelling.
+register_hggc_postproc = register_ppu_postproc
+register_hggc_postproc_callback = register_ppu_postproc_callback

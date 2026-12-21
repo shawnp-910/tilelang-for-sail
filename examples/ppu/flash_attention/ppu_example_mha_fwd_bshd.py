@@ -3,7 +3,7 @@ import torch.nn.functional as F
 import tilelang
 from tilelang.autotuner import *
 import tilelang.ppu.language as T
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 import itertools
 import argparse
 from functools import partial

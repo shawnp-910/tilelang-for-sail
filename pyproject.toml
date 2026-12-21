@@ -82,7 +82,7 @@ torch = [
 
 [build-system]
 requires = [
-    "cython>=3.1.0,<3.3",
+    "cython>=3.1.0",
     "scikit-build-core",
     "z3-solver>=4.13.0,<4.15.5; platform_system != 'Windows' or platform_machine != 'ARM64'",
     "z3-solver>=4.15.8,<4.16; platform_system == 'Windows' and platform_machine == 'ARM64'",
@@ -106,9 +106,6 @@ build-backend = "scikit_build_core.build"
 wheel.py-api = "cp39"
 cmake.version = ">=3.26.1"
 build-dir = "build"
-# PPU: pip builds should produce a tilelang package with the PPU backend enabled.
-# Keep the pip build directory separate from manual `cmake -B build` workflows
-cmake.args = ["-DUSE_PPU=ON"]
 
 metadata.version.provider = "version_provider"
 metadata.version.provider-path = "."
@@ -161,6 +158,7 @@ exclude = [
     "**/.github",
     "3rdparty/**",
     "build",
+    "build/**",
 ]
 
 [tool.scikit-build.wheel.packages]
@@ -265,6 +263,7 @@ markers = [
     # these via its own conftest, but tilelang only imports the decorators, so
     # they must be registered here to avoid PytestUnknownMarkWarning.
     "pto: tests for the PTO backend",
+    "ppu: tests for the PPU backend",
     "ascend: Mark a test as using Ascend",
     "cutedsl: Mark a test as using CuTeDSL",
     "cpu: Mark a test as running on CPU",

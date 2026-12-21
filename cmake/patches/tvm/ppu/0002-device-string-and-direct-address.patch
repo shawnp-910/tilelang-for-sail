@@ -1,0 +1,25 @@
+diff --git a/include/tvm/runtime/device_api.h b/include/tvm/runtime/device_api.h
+--- a/include/tvm/runtime/device_api.h
++++ b/include/tvm/runtime/device_api.h
+@@ -345,6 +345,8 @@
+       return "webgpu";
+     case kDLHexagon:
+       return "hexagon";
++    case kDLPPU:
++      return "ppu";
+     default:
+       TVM_FFI_THROW(InternalError) << "unknown type = " << type;
+   }
+diff --git a/3rdparty/tvm-ffi/include/tvm/ffi/container/tensor.h b/3rdparty/tvm-ffi/include/tvm/ffi/container/tensor.h
+--- a/3rdparty/tvm-ffi/include/tvm/ffi/container/tensor.h
++++ b/3rdparty/tvm-ffi/include/tvm/ffi/container/tensor.h
+@@ -46,7 +46,8 @@
+  */
+ inline bool IsDirectAddressDevice(const DLDevice& device) {
+   return device.device_type <= kDLCUDAHost || device.device_type == kDLCUDAManaged ||
+-         device.device_type == kDLROCM || device.device_type == kDLROCMHost;
++         device.device_type == kDLROCM || device.device_type == kDLROCMHost ||
++         device.device_type == kDLPPU;
+ }
+ 
+ /*!

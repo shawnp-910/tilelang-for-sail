@@ -8,6 +8,26 @@ from tilelang import tvm
 from tilelang.backend import BackendContext, create_backend_context, get_backend, list_backends, register_backend
 
 
+@pytest.mark.parametrize("target_kind, enabled", [("cuda", True), ("ppu", True), ("ascend", False), ("hip", False), ("unknown", False)])
+def test_autotune_backend_capabilities(target_kind, enabled, monkeypatch):
+    from tilelang.autotuner import AutoTuner
+    from tilelang.autotuner.param import CompileArgs
+    from tilelang.autotuner import tuner as tuner_module
+
+    tuner = AutoTuner(lambda: None, configs=[{}])
+    tuner.compile_args = CompileArgs(target=target_kind, execution_backend="tvm_ffi")
+    assert tuner._resolve_grouped_compile_mode(True, 2)[2] is enabled
+    assert not tuner._resolve_grouped_compile_mode(False, 2)[2]
+    assert not tuner._resolve_grouped_compile_mode(True, 1)[2]
+    assert tuner_module._supports_multi_device_benchmark(target_kind) is enabled
+
+    # Both policies are opt-in and independent of the target name.
+    backend = replace(get_backend("cuda"), supports_grouped_tvm_ffi=False)
+    monkeypatch.setattr(tuner_module, "list_backends", lambda: {"cuda": backend})
+    assert not tuner._resolve_grouped_compile_mode(True, 2)[2]
+    assert tuner_module._supports_multi_device_benchmark(target_kind) is (target_kind == "cuda")
+
+
 def test_builtin_backend_modules_are_explicit():
     expected = {
         "cuda": (("cuda",), ["tvm_ffi", "nvrtc", "cython"]),
@@ -69,7 +89,7 @@ def test_backend_variants_require_target_predicates():
         ("cuda", "cuda", "cuda"),
         ("hip", "rocm", "hip"),
         ("metal", "metal", "metal"),
-        ("ppu", "ppu", "ppu"),
+        ({"kind": "ppu", "arch": "ppu_15"}, "ppu", "ppu"),
         ("webgpu", "webgpu", "webgpu"),
     ],
 )

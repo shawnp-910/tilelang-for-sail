@@ -1,14 +1,62 @@
 if(Z3_FOUND)
     return()
 endif()
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" -c "import z3; print(z3.__path__[0])"
-    OUTPUT_VARIABLE Z3_PATH
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    RESULT_VARIABLE Z3_PYTHON_RESULT
-)
-if(NOT Z3_PYTHON_RESULT EQUAL 0 OR Z3_PATH STREQUAL "")
+# CMake's FindPython3 may select a different interpreter (for example the
+# actions/setup-python toolcache) than the active venv/PEP 517 environment
+# where z3-solver is installed, so probe the active environment first.
+set(_Z3_PYTHON_CANDIDATES "")
+if(DEFINED ENV{VIRTUAL_ENV})
+    if(WIN32)
+        list(APPEND _Z3_PYTHON_CANDIDATES "$ENV{VIRTUAL_ENV}/Scripts/python.exe")
+    else()
+        list(APPEND _Z3_PYTHON_CANDIDATES "$ENV{VIRTUAL_ENV}/bin/python" "$ENV{VIRTUAL_ENV}/bin/python3")
+    endif()
+endif()
+if(DEFINED ENV{UV_PROJECT_ENVIRONMENT})
+    if(WIN32)
+        list(APPEND _Z3_PYTHON_CANDIDATES "$ENV{UV_PROJECT_ENVIRONMENT}/Scripts/python.exe")
+    else()
+        list(APPEND _Z3_PYTHON_CANDIDATES "$ENV{UV_PROJECT_ENVIRONMENT}/bin/python" "$ENV{UV_PROJECT_ENVIRONMENT}/bin/python3")
+    endif()
+endif()
+if(WIN32)
+    list(APPEND _Z3_PYTHON_CANDIDATES "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe")
+else()
+    list(APPEND _Z3_PYTHON_CANDIDATES "${CMAKE_SOURCE_DIR}/.venv/bin/python" "${CMAKE_SOURCE_DIR}/.venv/bin/python3")
+endif()
+if(DEFINED Python3_EXECUTABLE AND NOT "${Python3_EXECUTABLE}" STREQUAL "")
+    list(APPEND _Z3_PYTHON_CANDIDATES "${Python3_EXECUTABLE}")
+else()
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    list(APPEND _Z3_PYTHON_CANDIDATES "${Python3_EXECUTABLE}")
+endif()
+if(DEFINED Python_EXECUTABLE AND NOT "${Python_EXECUTABLE}" STREQUAL "")
+    list(APPEND _Z3_PYTHON_CANDIDATES "${Python_EXECUTABLE}")
+endif()
+find_program(_Z3_PYTHON_FALLBACK NAMES python3 python)
+if(_Z3_PYTHON_FALLBACK)
+    list(APPEND _Z3_PYTHON_CANDIDATES "${_Z3_PYTHON_FALLBACK}")
+endif()
+list(REMOVE_DUPLICATES _Z3_PYTHON_CANDIDATES)
+
+set(Z3_PATH "")
+foreach(_Z3_PYTHON IN LISTS _Z3_PYTHON_CANDIDATES)
+    if(NOT EXISTS "${_Z3_PYTHON}")
+        continue()
+    endif()
+    execute_process(
+        COMMAND "${_Z3_PYTHON}" -c "import z3; print(z3.__path__[0])"
+        OUTPUT_VARIABLE _Z3_CANDIDATE_PATH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _Z3_CANDIDATE_RESULT
+        ERROR_QUIET
+    )
+    if(_Z3_CANDIDATE_RESULT EQUAL 0 AND NOT "${_Z3_CANDIDATE_PATH}" STREQUAL "")
+        set(Z3_PATH "${_Z3_CANDIDATE_PATH}")
+        break()
+    endif()
+endforeach()
+if(Z3_PATH STREQUAL "")
     message(FATAL_ERROR "Failed to locate z3 Python package. Ensure z3-solver>=4.13.0 is installed.")
 endif()
 message("-- Find Z3 in path: ${Z3_PATH}")

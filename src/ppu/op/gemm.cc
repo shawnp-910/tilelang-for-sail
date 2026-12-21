@@ -10,6 +10,7 @@
 
 #include "op/builtin.h"
 #include "op/utils.h"
+#include "ppu/op/builtin.h"
 #include "ppu/target_utils.h"
 
 #include <cmath>

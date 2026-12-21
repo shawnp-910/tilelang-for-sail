@@ -338,6 +338,7 @@ and the selected execution backend decides whether and when it is invoked.
 | `tilelang/cpu` | `c`, `llvm` | CPU pipeline, codegen, and scalar CPU tile-op implementations. |
 | `tilelang/metal` | `metal` | Metal pipeline, codegen, host hook, and Metal language extensions. |
 | `tilelang/webgpu/backend.py` | `webgpu` | WebGPU compiler component registration. |
+| `tilelang/ppu/backend.py` | `ppu` | PPU pipeline, source/compiled codegen, HGCC/HGRTC execution compatibility. |
 
 ## Common Backend Infrastructure
 

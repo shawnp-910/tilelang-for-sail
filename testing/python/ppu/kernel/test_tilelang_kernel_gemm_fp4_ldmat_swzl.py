@@ -21,7 +21,7 @@ import torch
 import tilelang
 import tilelang.ppu.language as T
 import tilelang.testing
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 
 # Global matrix dimensions
 M = N = K = 256

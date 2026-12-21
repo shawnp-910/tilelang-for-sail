@@ -241,5 +241,37 @@ def test_allreduce_illegal_range_icheck(case):
     assert expected in message, message
 
 
+@tilelang.testing.requires_ppu(support_required="compile-only")
+@pytest.mark.parametrize("arch", ["ppu_10", "ppu_15"])
+@pytest.mark.parametrize("lane_width", [4, 8])
+def test_ppu_reduce_rejects_thread_owned_source_index(arch, lane_width):
+    import tilelang.ppu.transform
+    from tilelang import tvm
+
+    target = Target({"kind": "ppu", "arch": arch})
+
+    @language.prim_func
+    def main():
+        language.func_attr({"global_symbol": "main", "target": target})
+        language.launch_thread("blockIdx.x", 1)
+        language.launch_thread("threadIdx.x", 8 * lane_width)
+        with language.sblock("root"):
+            src = language.sblock_alloc_buffer((8, 64), language.float32, scope="local.fragment")
+            dst = language.sblock_alloc_buffer((8,), language.float32, scope="local.fragment")
+            language.sblock_attr(
+                {
+                    "layout_map": {
+                        src: language.Fragment((8, 64), forward_fn=lambda i, j: (i * lane_width + j % lane_width, j)),
+                        dst: language.Fragment((8,), forward_fn=lambda i, rep: (i * lane_width + rep, 0), replicate=lane_width),
+                    }
+                }
+            )
+            language.reduce_sum(src, dst, dim=1)
+
+    # Bypass layout inference to exercise the reduce ownership check itself.
+    with target, pytest.raises(Exception, match="source index depends on a thread-owned reduce segment"):
+        tilelang.ppu.transform.LowerTileOp()(tvm.IRModule.from_expr(main))
+
+
 if __name__ == "__main__":
     tilelang.testing.main()

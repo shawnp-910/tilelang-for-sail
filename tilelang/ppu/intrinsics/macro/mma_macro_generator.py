@@ -2,7 +2,8 @@ from __future__ import annotations
 import tilelang.ppu.language as T
 from typing import Literal
 from collections.abc import Callable
-from tilelang.transform import PassConfigKey, get_pass_context
+from tilelang.transform import get_pass_context
+from tilelang.ppu import PassConfigKey
 from tilelang.layout import make_linear_layout
 from tvm import DataType
 from tvm import tirx
@@ -10,7 +11,7 @@ from tvm.ir import Range
 from tvm.tirx import PrimExpr, IndexMap, Buffer, BufferRegion, BufferLoad
 from tvm.tirx import FloorMod, FloorDiv
 from tilelang import tvm as tvm
-from tilelang import _ffi_api
+from tilelang.ppu import _ffi_api as ppu_ffi_api
 from tvm.runtime import convert
 from ..layout.utils import (
     mma_store_index_map,
@@ -1134,7 +1135,7 @@ class PPUTensorCoreIntrinEmitter(TensorCoreIntrinEmitter):
         if rows is None or rows % 16 != 0 or columns is None or columns * DataType(buffer.dtype).bits < 256:
             return 0, False
         # Reuse the C++ classifier used by Copy; row width alone is insufficient.
-        mode = _ffi_api.detect_swizzle_mode(layout, buffer)
+        mode = ppu_ffi_api.detect_swizzle_mode(layout, buffer)
         if mode.is_swizzle_64b():
             return 1, True
         if mode.is_swizzle_128b():
@@ -1666,7 +1667,7 @@ class PPUTensorCoreIntrinEmitter(TensorCoreIntrinEmitter):
             SFA_local_buf,
             SFB_local_buf,
         ):
-            T.ptx_mma_scaled(
+            T.tix_mma_scaled(
                 accum_dtype,
                 mma_prefix,
                 "row",
@@ -1829,7 +1830,7 @@ class PPUTensorCoreIntrinEmitter(TensorCoreIntrinEmitter):
 
             @T.macro
             def _atom_mma(A_local_buf, B_local_buf, C_local_buf):
-                T.ptx_mma_scaled(
+                T.tix_mma_scaled(
                     accum_dtype,
                     mma_prefix,
                     "row",

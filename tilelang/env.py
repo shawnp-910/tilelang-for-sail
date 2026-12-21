@@ -65,8 +65,6 @@ def parse_int_level(value: object, name: str, *, minimum: int = 0) -> int:
 # SETUP ENVIRONMENT VARIABLES
 CUTLASS_NOT_FOUND_MESSAGE = "CUTLASS is not installed or found in the expected path"
 ", which may lead to compilation bugs when utilize tilelang backend."
-ACTLIZE_NOT_FOUND_MESSAGE = "actlize is not installed or found in the expected path"
-", which may lead to compilation bugs when utilize tilelang PPU backend."
 TL_TEMPLATE_NOT_FOUND_MESSAGE = "TileLang is not installed or found in the expected path"
 ", which may lead to compilation bugs when utilize tilelang backend."
 TVM_LIBRARY_NOT_FOUND_MESSAGE = "TVM is not installed or found in the expected path"
@@ -713,8 +711,6 @@ if os.environ.get("TL_ACTLIZE_PATH", None) is None:
     actlize_inc_path = os.path.join(THIRD_PARTY_ROOT, "actlize", "include")
     if os.path.exists(actlize_inc_path):
         os.environ["TL_ACTLIZE_PATH"] = env.ACTLIZE_INCLUDE_DIR = actlize_inc_path
-    else:
-        logger.warning(ACTLIZE_NOT_FOUND_MESSAGE)
 
 # Initialize TL_TEMPLATE_PATH
 if os.environ.get("TL_TEMPLATE_PATH", None) is None:

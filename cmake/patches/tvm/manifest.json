@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "commits": {
+    ".": "de131ae4dc0186e9046ff3619289212ee1556937",
+    "3rdparty/tvm-ffi": "3c35034fd1026011736e19a4e0e1ed0f22058c42",
+    "3rdparty/tvm-ffi/3rdparty/dlpack": "84d107bf416c6bab9ae68ad285876600d230490d"
+  },
+  "patches": [
+    {
+      "id": "common-loop-analysis-scope",
+      "path": "common/0001-loop-analysis-scope.patch",
+      "reference": "https://github.com/tile-ai/tvm/pull/86",
+      "files": [
+        {
+          "path": "src/arith/ir_mutator_with_analyzer.cc",
+          "before_sha256": "c96d9c529029303eb98b6f3d4d5e704459918e40ef7e5462e14417493d60c0ad",
+          "after_sha256": "92457985cc8c6b75f072c65bb52acc9d1a5497b1fb74191323d3d3f829229e84"
+        },
+        {
+          "path": "src/arith/ir_visitor_with_analyzer.cc",
+          "before_sha256": "75fc9215c3fce3dcb4b73918fef187dcd3899e3916584a0205163b4085b02b8a",
+          "after_sha256": "4c6ae30c85eb79edf96d6315a52b53dff48f6fb4815593ce6622b506f7ec8317"
+        }
+      ]
+    },
+    {
+      "id": "common-itermap-positive-divisor",
+      "path": "common/0002-itermap-positive-divisor.patch",
+      "reference": "https://github.com/apache/tvm/pull/20756",
+      "files": [
+        {
+          "path": "src/arith/iter_affine_map.cc",
+          "before_sha256": "10456f40bf0836f232c939a8875bd3901f41cc9d7ebfa96ba49e53e98fd1085d",
+          "after_sha256": "f1e0f1c31f8d57386cae291da9a38408db0bad085f29c952271702da31ca3cd4"
+        }
+      ]
+    },
+    {
+      "id": "common-intset-parametric-bounds",
+      "path": "common/0003-intset-parametric-bounds.patch",
+      "reference": "https://github.com/apache/tvm/pull/19927",
+      "files": [
+        {
+          "path": "src/arith/int_set.cc",
+          "before_sha256": "5a92743300838c9372869e972bae544196e86fb0fc0860b8bcece9ebdb07843f",
+          "after_sha256": "c05279e048d4f3a60a7f708de27e840018070b1787ad774f24d68926936c5d8d"
+        }
+      ]
+    },
+    {
+      "id": "ppu-dlpack-device-type",
+      "path": "ppu/0001-dlpack-device-type.patch",
+      "files": [
+        {
+          "path": "3rdparty/tvm-ffi/3rdparty/dlpack/include/dlpack/dlpack.h",
+          "before_sha256": "62052bef24bd69bb7b52e95428f9e99bd7951783850c36c5f2a41e71fd63c2fc",
+          "after_sha256": "2dce4da13e50fe353a8023b06fd780191620b868f7a755904250560e0d8855e9"
+        }
+      ]
+    },
+    {
+      "id": "ppu-device-string-and-direct-address",
+      "path": "ppu/0002-device-string-and-direct-address.patch",
+      "files": [
+        {
+          "path": "include/tvm/runtime/device_api.h",
+          "before_sha256": "942b0b58231b2a9f8a4bade369e4a37e66a98e05f3742438ad39053b084adc09",
+          "after_sha256": "149750b5750fdeb3aedc6b5a1e33d8a7de9690fca6d12d2b8c815700951b88f1"
+        },
+        {
+          "path": "3rdparty/tvm-ffi/include/tvm/ffi/container/tensor.h",
+          "before_sha256": "ecd08135109c2391c7247e3ab1744b97985c9ab287c148d810639f59b7276f0a",
+          "after_sha256": "4bee7fdafa9fa59d151c60e899cad597c21902e90f51f1fb14bbc3bf08adc2a7"
+        }
+      ]
+    },
+    {
+      "id": "ppu-torch-cuda-stream-compat",
+      "path": "ppu/0003-torch-cuda-stream-compat.patch",
+      "migration_path": "ppu/0003-migrate-legacy-stream-redirect.patch",
+      "files": [
+        {
+          "path": "3rdparty/tvm-ffi/src/ffi/extra/env_context.cc",
+          "before_sha256": "941edd8415cca875c010f456f1f06f2f336b8978c64531f4953c1c4d848d490c",
+          "legacy_sha256": "64fceb597839bb1ff226bb0bbd4479f3c1b2a267d64a13f9e359449bf689b6a9",
+          "after_sha256": "2a5268d243b3d8b86b40f717a31ac04e53a425ae86348701b878e8b3e4c6c750"
+        }
+      ]
+    }
+  ]
+}

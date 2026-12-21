@@ -68,7 +68,9 @@ def get_target_compute_version(target=None):
     # 2. Target.current()
     target = target or Target.current()
     if target and "arch" in target.attrs:
-        arch = str(target.attrs["arch"]).split("_")[1].rstrip("af")
+        from tilelang.ppu.target import normalize_ppu_arch
+
+        arch = normalize_ppu_arch(str(target.attrs["arch"])).split("_")[1]
         if len(arch) == 2:
             major, minor = arch
             return major + "." + minor
@@ -80,9 +82,10 @@ def get_target_compute_version(target=None):
             raise ValueError(f"Unsupported arch: {arch}")
 
     # 3. PPU device compute version
-    ppu_dev_type = getattr(tvm.ffi.DLDeviceType, "kDLPPU", 19)
-    if tvm.device(ppu_dev_type, 0).exist:
-        raw_version = tvm.device(ppu_dev_type, 0).compute_version
+    ppu_dev_type = Target({"kind": "ppu", "arch": "ppu_10"}).get_target_device_type()
+    ppu_device = tvm.device(ppu_dev_type, 0)
+    if ppu_device.exist:
+        raw_version = ppu_device.compute_version
         ppu_version_map = {
             "8.0": "1.0",
             "8.9": "1.5",
@@ -90,7 +93,7 @@ def get_target_compute_version(target=None):
         return ppu_version_map.get(raw_version, raw_version)
 
     raise ValueError(
-        "No PPU architecture was specified or GPU detected. Specify it with a target config such as {'kind': 'ppu', 'arch': 'ppu0015'}."
+        "No PPU architecture was specified or GPU detected. Specify it with a target config such as {'kind': 'ppu', 'arch': 'ppu_15'} (or the ppu0015 alias)."
     )
 
 
@@ -265,7 +268,11 @@ def have_fp8(compute_version=None):
 
 
 def have_mbarrier(target=None):
-    return True
+    target = target or Target.current()
+    if target is not None and target.kind.name != "ppu":
+        return False
+    compute_version = get_target_compute_version(target)
+    return get_target_arch_int(compute_version) >= 15
 
 
 def have_tma(target=None):

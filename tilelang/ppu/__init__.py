@@ -1,5 +1,7 @@
+from .pass_config import PassConfigKey  # noqa: F401
 from . import target  # noqa: F401
 from . import transform  # noqa: F401
+from .layout import make_ppu_swizzled_layout  # noqa: F401
 
 # Compose the language namespace before loading the implementation registries:
 # PPU intrinsic emitters refer back to this module while they initialize.

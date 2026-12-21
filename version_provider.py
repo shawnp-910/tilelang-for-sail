@@ -9,8 +9,6 @@ from functools import lru_cache
 ROOT = Path(__file__).parent
 
 base_version = (ROOT / "VERSION").read_text().strip()
-# PPU backend version suffix
-PPU_VERSION = "1.0.0"
 # When installing a sdist,
 # the installed version needs to match the sdist version,
 # so pip will complain when we install `tilelang-0.1.6.post2+gitxxxx.tar.gz`.
@@ -56,9 +54,6 @@ def dynamic_metadata(field: str, settings: dict[str, object] | None = None) -> s
     )
     if not no_version_label:
         exts = []
-        if not _read_cmake_bool(os.environ.get("NO_TOOLCHAIN_VERSION")) and _read_cmake_bool(os.environ.get("USE_PPU", "ON")):
-            # Keep the PPU transplant version while omitting other toolchain labels.
-            exts.extend(["ppu", PPU_VERSION])
 
         # Add build date if TILELANG_BUILD_WHEEL_WITH_DATE is set
         if _read_cmake_bool(os.environ.get("TILELANG_BUILD_WHEEL_WITH_DATE")):

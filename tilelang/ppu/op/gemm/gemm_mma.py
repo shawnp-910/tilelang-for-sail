@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from tilelang.tileop.gemm.gemm_base import GemmBase
-from tilelang.layout import make_ppu_swizzled_layout, make_swizzled_layout
+from tilelang.layout import make_swizzled_layout
+from tilelang.ppu.layout import make_ppu_swizzled_layout
 from tilelang.ppu.intrinsics.macro.mma_macro_generator import (
     PPUTensorCoreIntrinEmitter,
 )

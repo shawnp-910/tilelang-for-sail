@@ -21,13 +21,7 @@ _MEMORY_ORDER_ID_MAP = {
 
 _ATOMIC_LOAD_MEMORY_ORDERS = frozenset({"relaxed", "consume", "acquire", "seq_cst"})
 _ATOMIC_STORE_MEMORY_ORDERS = frozenset({"relaxed", "release", "seq_cst"})
-
-_PPU_ATOMIC_DTYPES = frozenset(("int32", "uint32", "int64", "uint64", "float32", "float64"))
-_PPU_ATOMIC_MEMORY_ORDERS = {
-    "atomic_add": frozenset(_MEMORY_ORDER_ID_MAP),
-    "atomic_load": _ATOMIC_LOAD_MEMORY_ORDERS,
-    "atomic_store": _ATOMIC_STORE_MEMORY_ORDERS,
-}
+_ATOMIC_ADD_MEMORY_ORDERS = frozenset(_MEMORY_ORDER_ID_MAP)
 
 
 def _vector_atomic_return_dtype(dst: BufferLikeType | Var, lanes: int) -> DataType:
@@ -43,27 +37,12 @@ def _get_memory_order_id(operation: str, memory_order: str, valid_orders: frozen
     return _MEMORY_ORDER_ID_MAP[memory_order]
 
 
-def _validate_memory_scope(scope: str) -> None:
+def _atomic_scope_args(scope: str) -> tuple[str, ...]:
+    """Keep the original intrinsic arity for device-scope operations."""
     scopes = ("block", "device", "system")
     if scope not in scopes:
         raise ValueError(f"Unsupported memory scope {scope!r}; expected one of: {', '.join(scopes)}")
-
-
-def _validate_ppu_atomic_type(operation: str, dtype: object, scope: str) -> None:
-    dtype_name = str(dtype)
-    if dtype_name not in _PPU_ATOMIC_DTYPES:
-        supported = ", ".join(sorted(_PPU_ATOMIC_DTYPES))
-        raise TypeError(
-            f"PPU {scope}-scope {operation} does not support dtype {dtype_name!r}; expected 32/64-bit integers or floats: {supported}"
-        )
-
-
-def _validate_ppu_atomic_order(operation: str, memory_order: str, scope: str) -> int:
-    supported_orders = _PPU_ATOMIC_MEMORY_ORDERS[operation]
-    if not isinstance(memory_order, str) or memory_order not in supported_orders:
-        supported = ", ".join(sorted(supported_orders))
-        raise ValueError(f"PPU {scope}-scope {operation} does not support memory_order={memory_order!r}; expected one of: {supported}")
-    return _MEMORY_ORDER_ID_MAP[memory_order]
+    return () if scope == "device" else (scope,)
 
 
 def atomic_max(
@@ -264,7 +243,8 @@ def atomic_add(
             hints ride through this dict; the CUDA dialect (``tilelang.cuda.language.atomic_add``)
             exposes ``use_tma`` (sm90+ TMA cp.reduce) as a typed keyword instead.
         scope (str): Memory visibility scope: ``"device"`` (default), ``"block"``, or ``"system"``.
-            Block and system scope currently require the PPU backend and scalar operands.
+            Block and system scope are implemented by the PPU backend only and
+            require scalar operands.
             Both scopes support 32/64-bit integer and floating-point types, including
             ``return_prev=True``.
             Initialize global 64-bit integer counters before kernel launch or with
@@ -308,19 +288,18 @@ def atomic_add(
     dst_extent = get_extent(dst)
     ann = _normalize_annotations(annotations)
 
-    _validate_memory_scope(scope)
-    if scope in ("block", "system"):
+    scope_args = _atomic_scope_args(scope)
+    if scope_args:
         if src_extent is not None or dst_extent is not None:
-            raise NotImplementedError(f"PPU {scope} scope is supported only for scalar atomic_add")
-        _validate_ppu_atomic_type("atomic_add", dst.dtype, scope)
-        memory_order_id = _validate_ppu_atomic_order("atomic_add", "relaxed" if memory_order is None else memory_order, scope)
+            raise NotImplementedError(f"{scope} scope is supported only for scalar atomic_add")
+        memory_order_id = _get_memory_order_id("atomic_add", "relaxed" if memory_order is None else memory_order, _ATOMIC_ADD_MEMORY_ORDERS)
         return T.call_intrin(
             dst.dtype if return_prev else "handle",
             op.Op.get("tl.atomic_add_ret_elem_op") if return_prev else op.Op.get("tl.atomic_add_elem_op"),
             T.access_ptr(dst, "rw"),
             value,
             memory_order_id,
-            scope,
+            *scope_args,
             annotations=ann,
         )
 
@@ -458,7 +437,7 @@ def atomic_load(
     memory_order selects the ordering and must be one of: "relaxed", "consume", "acquire",
     or "seq_cst" (default).
     scope may be "device" (default), "block", or "system";
-    block and system scope currently require the PPU backend.
+    block and system scope are implemented by the PPU backend only.
     System scope supports 32/64-bit integer and floating-point types.
 
     Raises:
@@ -491,24 +470,13 @@ def atomic_load(
         >>> counter = T.Tensor([1], "int64", name="counter")
         >>> current_count = atomic_load(counter, memory_order="relaxed")
     """
-    _validate_memory_scope(scope)
-    if scope == "device":
-        return T.call_intrin(
-            src.dtype,
-            op.Op.get("tl.atomic_load_elem_op"),
-            T.access_ptr(src, "r"),
-            _get_memory_order_id("atomic_load", memory_order, _ATOMIC_LOAD_MEMORY_ORDERS),
-        )
-
-    if scope == "system":
-        _validate_ppu_atomic_type("atomic_load", src.dtype, scope)
-    memory_order_id = _validate_ppu_atomic_order("atomic_load", memory_order, scope)
+    scope_args = _atomic_scope_args(scope)
     return T.call_intrin(
         src.dtype,
         op.Op.get("tl.atomic_load_elem_op"),
         T.access_ptr(src, "r"),
-        memory_order_id,
-        scope,
+        _get_memory_order_id("atomic_load", memory_order, _ATOMIC_LOAD_MEMORY_ORDERS),
+        *scope_args,
     )
 
 
@@ -528,7 +496,7 @@ def atomic_store(
             or "seq_cst". Defaults to "seq_cst".
             The name is mapped to an internal numeric ID used by the underlying runtime.
         scope (str): Memory visibility scope: ``"device"`` (default), ``"block"``, or ``"system"``.
-            Block and system scope currently require the PPU backend.
+            Block and system scope are implemented by the PPU backend only.
             System scope supports 32/64-bit integer and floating-point types.
 
     Returns:
@@ -570,26 +538,14 @@ def atomic_store(
         >>> log_counter = T.Tensor([1], "int64", name="log_counter")
         >>> atomic_store(log_counter, 0)  # Reset counter atomically
     """
-    _validate_memory_scope(scope)
-    if scope == "device":
-        return T.call_intrin(
-            "handle",
-            op.Op.get("tl.atomic_store_elem_op"),
-            T.access_ptr(dst, "w"),
-            src,
-            _get_memory_order_id("atomic_store", memory_order, _ATOMIC_STORE_MEMORY_ORDERS),
-        )
-
-    if scope == "system":
-        _validate_ppu_atomic_type("atomic_store", dst.dtype, scope)
-    memory_order_id = _validate_ppu_atomic_order("atomic_store", memory_order, scope)
+    scope_args = _atomic_scope_args(scope)
     return T.call_intrin(
         "handle",
         op.Op.get("tl.atomic_store_elem_op"),
         T.access_ptr(dst, "w"),
         src,
-        memory_order_id,
-        scope,
+        _get_memory_order_id("atomic_store", memory_order, _ATOMIC_STORE_MEMORY_ORDERS),
+        *scope_args,
     )
 
 

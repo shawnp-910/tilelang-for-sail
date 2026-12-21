@@ -126,10 +126,7 @@ class NVRTCLibraryGenerator(LibraryGenerator):
         else:
             self.libpath = lib_path
 
-        if lib_path.endswith(".cubin"):
-            self.pypath = lib_path.replace(".cubin", ".py")
-        else:
-            self.pypath = lib_path + ".py"
+        self.pypath = lib_path.replace(".cubin", ".py")
         self.pymodule = self.import_from_file("kernel", self.pypath)
 
         # Ensure the context is valid

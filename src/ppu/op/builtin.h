@@ -15,6 +15,14 @@ static constexpr const char *kDisableAIULower = "tl.disable_aiu_lower";
 static constexpr const char *kDisableLdmatSwzl = "tl.disable_ldmat_swzl";
 static constexpr const char *kDisableLdmatSwzlCostModel =
     "tl.disable_ldmat_swzl_cost_model";
+// Total switch (default true) for the LayoutInference m16n8 compatibility
+// retry; see kPpuForceGemmN8 below.
+static constexpr const char *kPpuEnableN8Compat = "tl.ppu_enable_n8_compat";
+// Force gemm warp partitions onto the m16n8 atoms even when N is divisible by
+// 16; set by the LayoutInference retry, or manually to reproduce the fallback
+// path.
+static constexpr const char *kPpuForceGemmN8 = "tl.ppu_force_gemm_n8";
+static constexpr const char *kPPUCompiler = "tl.ppu_compiler";
 
 TVM_DLL const Op &tix_ldmatrix_b8();
 TVM_DLL const Op &tix_ldmatrix_swzl();

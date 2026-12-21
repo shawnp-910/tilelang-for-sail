@@ -9,7 +9,8 @@ from collections import Counter, defaultdict
 import math
 from . import common as early
 from .copy_path import FIELDS, footprint
-from tilelang import tvm, _ffi_api
+from tilelang import tvm
+from tilelang.ppu import _ffi_api as ppu_ffi_api
 from tvm import tirx as T
 
 
@@ -129,7 +130,7 @@ def _extract(func):
             return 0
         if b not in layouts or len(b.shape) < 2 or _integer(b.shape[-2]) % 16 or _integer(ext[-1]) * 8 < 256:
             return 0
-        s = _ffi_api.detect_swizzle_mode(layouts[b], b)
+        s = ppu_ffi_api.detect_swizzle_mode(layouts[b], b)
         return 64 if s.is_swizzle_64b() else 128 if s.is_swizzle_128b() else 0
 
     for call, ls, predicate in gemms:

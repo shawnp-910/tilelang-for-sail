@@ -9,7 +9,6 @@ from .partial_fragment import (
 )
 from .swizzle import (
     make_swizzled_layout,  # noqa: F401
-    make_ppu_swizzled_layout,  # noqa: F401
     make_volta_swizzled_layout,  # noqa: F401
     make_wgmma_swizzled_layout,  # noqa: F401
     make_tcgen05mma_swizzled_layout,  # noqa: F401

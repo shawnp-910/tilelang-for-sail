@@ -19,6 +19,7 @@ dictionary when you need options such as GPU architecture or CPU model. The most
 | `metal` | Apple Silicon GPUs (arm64 Macs). |
 | `ascend` | Huawei Ascend NPUs. |
 | `pto` | Huawei Ascend PTO DSL backend. |
+| `ppu` | T-Head PPU. Use `ppu_10`/`ppu001` or `ppu_15`/`ppu0015` for the architecture. |
 | `llvm` | CPU execution. Use a config dict for options such as `{"kind": "llvm", "mtriple": "x86_64-linux-gnu"}`. |
 | `webgpu` | Browser / WebGPU runtimes. |
 | `c` | Emit plain C source for inspection or custom toolchains. |
@@ -51,6 +52,25 @@ target = tvm.target.Target({"kind": "cuda"})  # already-built TVM Target
 Use the bare string form for simple cases. Use a config dictionary when you need target attributes such as CUDA
 `arch`, CUDA `code`, HIP `mcpu`, or LLVM CPU options. Dictionary keys must be valid attributes for that target kind;
 invalid attributes are rejected when TVM constructs the target.
+
+## PPU `arch`
+
+PPU targets accept the following architecture aliases and normalize them to `ppu_10` or `ppu_15`:
+
+| PPU generation | Accepted aliases |
+| --- | --- |
+| PPU 1.0 | `ppu_10`, `ppu001` |
+| PPU 1.5 | `ppu_15`, `ppu0015` |
+
+For example:
+
+```python
+import tilelang.ppu.language as T
+
+kernel = tilelang.compile(func, target={"kind": "ppu", "arch": "ppu_15"}, execution_backend="tvm_ffi")
+```
+
+Use `tilelang.ppu.language` for PPU-specific dialect extensions. Source-only lowering and code generation work without an SDK or device. Actual Build/load/launch requires the HGGC runtime and a supported PPU device; `hgrtc` additionally requires the runtime compiler and `libhggc.so`.
 
 ## Default target
 

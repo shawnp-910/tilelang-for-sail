@@ -7,7 +7,7 @@ import tilelang
 import tilelang.ppu.language as T
 import tilelang.testing
 from tilelang import tvm
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 
 
 M = 128

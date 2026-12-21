@@ -160,7 +160,21 @@ Some useful CMake options you can toggle while configuring:
 - `-DUSE_CUDA=ON|OFF` builds against NVIDIA CUDA (default ON when a CUDA toolkit is found, except on macOS).
 - `-DUSE_ROCM=ON|OFF` enables ROCm support (default ON on Linux).
 - `-DUSE_ASCEND=ON|OFF` enables Ascend support (default ON on Linux).
+- `-DUSE_PPU=ON|OFF` enables PPU support (default OFF).
 - `-DUSE_LLVM=ON` enables the LLVM backend for CPU codegen.
+
+### PPU backend (experimental)
+
+PPU source generation and lowering do not require a vendor SDK. To build this configuration, use:
+
+```bash
+cmake -S . -B build -DUSE_PPU=ON -DUSE_CUDA=OFF
+cmake --build build -j$(nproc)
+```
+
+If the HGGC SDK is not found under `PPU_SDK_ROOT`, only source-only code is built. To compile and execute kernels, install the SDK and set `PPU_SDK_ROOT` explicitly or source its `envsetup.sh`. Runtime builds require `hggc.h`, `libhggc.so`, and `libhggcrt1.so`; an explicitly provided invalid SDK path fails during configure.
+
+The checked-in patches under `cmake/patches/tvm/` are applied before TVM is configured. They are version- and hash-checked, idempotent, and recorded in `cmake/patches/tvm/manifest.json`. Source distributions without `.git` metadata are supported. PPU's `kDLCUDA` stream compatibility redirect is enabled only for `USE_PPU=ON` with `USE_CUDA=OFF`, so it does not affect other backends or PPU+CUDA builds.
 
 (using-existing-tvm)=
 

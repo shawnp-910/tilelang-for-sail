@@ -5,9 +5,11 @@
 
 #include "builtin.h"
 
+#include <tvm/ffi/reflection/registry.h>
 #include <tvm/ir/transform.h>
 #include <tvm/tirx/op_attr_types.h>
 
+#include "layout/layout.h"
 #include "op/builtin_registry.h"
 
 namespace tvm {
@@ -18,6 +20,9 @@ using namespace tirx;
 TVM_REGISTER_PASS_CONFIG_OPTION(kDisableAIULower, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kDisableLdmatSwzl, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kDisableLdmatSwzlCostModel, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kPpuEnableN8Compat, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kPpuForceGemmN8, Bool);
+TVM_REGISTER_PASS_CONFIG_OPTION(kPPUCompiler, ffi::String);
 
 // tl.clamp_symmetric (registered by the CUDA op set, whose builtin.h this
 // file's header includes) intentionally keeps no ppu.FLowerIntrinsic
@@ -44,6 +49,11 @@ TIR_DEFINE_TL_BUILTIN(ppu_to_uniform_b32)
     .set_num_inputs(1)
     .set_attr<TCallEffectKind>("TCallEffectKind",
                                Integer(CallEffectKind::kPure));
+
+TVM_FFI_STATIC_INIT_BLOCK() {
+  namespace refl = tvm::ffi::reflection;
+  refl::GlobalDef().def("tl.ppu.detect_swizzle_mode", DetectSwizzleMode);
+}
 
 } // namespace tl
 } // namespace tvm

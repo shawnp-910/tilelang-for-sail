@@ -16,6 +16,7 @@
 #include <sstream>
 #include <unordered_set>
 
+#include "backend/common/target_utils.h"
 #include "tir/transforms/ir_utils.h"
 #include "tvm/arith/int_solver.h"
 #include <tvm/tirx/stmt.h>
@@ -996,8 +997,12 @@ void TVMFFIABIBuilder::BindDLTensors(
       // Keep host_mapped as C++ control flow so it cannot be coerced to int32
       // inside a TIR logical expression.
       if (!host_mapped) {
-        ok = ok || (device_type == DLDeviceType::kDLPPU &&
-                    actual_dev_type == DLDeviceType::kDLCUDA);
+        const auto *const_expected = device_type.as<IntImmNode>();
+        if (const_expected &&
+            DeviceTypeAcceptsActual(static_cast<int>(const_expected->value),
+                                    static_cast<int>(DLDeviceType::kDLCUDA))) {
+          ok = ok || (actual_dev_type == DLDeviceType::kDLCUDA);
+        }
       }
       std::ostringstream device_msg;
       device_msg << "kernel " << kernel_nm << " input " << buf_nm
@@ -1024,14 +1029,11 @@ void TVMFFIABIBuilder::BindDLTensors(
           make_zero(DataType::Handle()));
       if (host_mapped) {
         const auto *type = device_type.as<IntImmNode>();
-        ICHECK(type && (type->value == kDLCUDA || type->value == kDLExtDev ||
-                        type->value == DLDeviceType::kDLPPU))
-            << "Host-mapped buffers require a CUDA, Ascend or PPU device";
         const char *host_mapped_pointer_func =
-            type->value == kDLExtDev ? "tl.ascend.get_host_mapped_pointer"
-            : type->value == DLDeviceType::kDLPPU
-                ? "tl.ppu.get_host_mapped_pointer"
-                : "tl.cuda.get_host_mapped_pointer";
+            type ? HostMappedPointerFuncName(static_cast<int>(type->value))
+                 : nullptr;
+        ICHECK(host_mapped_pointer_func)
+            << "Host-mapped buffers require a CUDA, Ascend or PPU device";
         data_ptr = Call(DataType::Handle(), builtin::tvm_call_packed(),
                         {StringImm(host_mapped_pointer_func), data_ptr});
       }

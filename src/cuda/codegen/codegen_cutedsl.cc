@@ -850,8 +850,7 @@ void CodeGenTileLangCuTeDSL::VisitExpr_(const MaxNode *op,
  */
 void CodeGenTileLangCuTeDSL::VisitExpr_(const CallNode *op,
                                         std::ostream &os) { // NOLINT(*)
-  ICHECK(tl::GetAtomicScope(op) == "device")
-      << "Non-device-scope atomics are not implemented by the CuTeDSL backend";
+  tl::EnsureDeviceAtomicScope(op, "CuTeDSL");
   if (op->op.same_as(builtin::bitwise_not()) && op->dtype.is_bool() &&
       op->dtype.is_scalar()) {
     ICHECK_EQ(op->args.size(), 1U);

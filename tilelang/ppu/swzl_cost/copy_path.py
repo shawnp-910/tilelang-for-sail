@@ -7,7 +7,8 @@ measurements or generated CUDA enter this analysis.
 """
 
 import math
-from tilelang import tvm, _ffi_api
+from tilelang import tvm
+from tilelang.ppu import _ffi_api as ppu_ffi_api
 from tvm import tirx as T
 from .copy_arith import FIELDS, footprint as simt_footprint
 
@@ -57,7 +58,7 @@ def plan(src, dst, layouts, threads, annotations, aiu_enabled):
         return dict(known=False, reason="region_mapping")
     if dstbuf not in layouts:
         return simt("no_shared_layout")
-    mode = _ffi_api.detect_swizzle_mode(layouts[dstbuf], dstbuf)
+    mode = ppu_ffi_api.detect_swizzle_mode(layouts[dstbuf], dstbuf)
     width = 64 if mode.is_swizzle_64b() else 128 if mode.is_swizzle_128b() else 0
     if not width:
         return simt("not_64_128_swizzled")

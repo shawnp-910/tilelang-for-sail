@@ -13,6 +13,7 @@ from tilelang.env import env
 from tilelang.transform import PassConfigKey
 
 from . import codegen, execution_backend, pipeline
+from .pass_config import PassConfigKey as PPUPassConfigKey
 
 _GLOBAL_KERNEL_PATTERN = re.compile(r'(?:extern\s+"C"\s+)?__global__\s+void\s+(?:__launch_bounds__\([^\)]*\)\s+)?(\w+)')
 
@@ -55,7 +56,7 @@ def _ppu_compiler_module(execution_backend: str = "tvm_ffi", pass_config=None):
     # The cython launcher links with the hgcc binary; tvm_ffi and hgrtc honor tl.ppu_compiler.
     if execution_backend == "cython":
         return hgcc
-    compiler = str((pass_config or {}).get(PassConfigKey.TL_PPU_COMPILER, "hgcc"))
+    compiler = str((pass_config or {}).get(PPUPassConfigKey.TL_PPU_COMPILER, "hgcc"))
 
     if compiler == "hgcc":
         return hgcc
@@ -78,7 +79,7 @@ def tilelang_callback_ppu_compile(code, target, pass_config=None):
         for flag in extra_flags:
             options.extend(shlex.split(flag) if isinstance(flag, str) else [str(flag)])
 
-    compiler = str(cfg.get(PassConfigKey.TL_PPU_COMPILER, "hgcc"))
+    compiler = str(cfg.get(PPUPassConfigKey.TL_PPU_COMPILER, "hgcc"))
     if compiler == "hgrtc":
         from tilelang.contrib import hgrtc
 
@@ -92,6 +93,8 @@ BACKEND = register_backend(
     BackendModule(
         name="ppu",
         target_kinds=("ppu",),
+        supports_grouped_tvm_ffi=True,
+        supports_multi_device_benchmark=True,
         pipelines={"ppu": pipeline.PPU_PIPELINE},
         device_codegens={
             "ppu": DeviceCodegen(

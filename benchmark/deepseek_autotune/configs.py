@@ -17,7 +17,7 @@ def _pass_config_key(name):
     exist in CUDA-only tilelang builds; referencing them via getattr keeps
     this module importable on non-PPU targets such as H200.
     """
-    return getattr(tilelang.PassConfigKey, name, None)
+    return getattr(tilelang.ppu.PassConfigKey, name, None)
 
 
 def _expand_pass_config_tuning(configs, dimensions):

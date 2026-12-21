@@ -3,7 +3,7 @@ import argparse
 import torch
 import tilelang
 import tilelang.ppu.language as T
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 import tilelang.testing
 from tilelang.profiler import do_bench
 from ppu_varlen_utils import generate_random_padding_mask, generate_qkv

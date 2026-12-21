@@ -47,7 +47,7 @@ import tilelang
 import tilelang.testing
 import tilelang.language as T
 
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 from tilelang.ppu.intrinsics.macro.mma_macro_generator import PPUTensorCoreIntrinEmitter
 from tilelang.env import CacheState
 

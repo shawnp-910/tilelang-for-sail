@@ -440,6 +440,11 @@ option(TILELANG_RELEASE_BUILD "Strip source paths from log messages (for wheel r
 # Include tvm after configs have been populated
 add_subdirectory(${TVM_SOURCE} tvm EXCLUDE_FROM_ALL)
 
+# Activate the compatibility redirect only for PPU-only builds.
+if(USE_PPU AND NOT USE_CUDA AND TARGET tvm_ffi_objs)
+  target_compile_definitions(tvm_ffi_objs PRIVATE TILELANG_PPU_KDLCUDA_STREAM_REDIRECT=1)
+endif()
+
 # Strip the hardcoded /Zi PRIVATE option that tvm-ffi attaches in its
 # tvm_ffi_add_msvc_flags() helper. It overrides our Embedded debug info
 # format and forces a side-channel vc140.pdb that races under parallel

@@ -3,8 +3,6 @@ name: PPU 890P Performance Regression Bot
 on:
   issue_comment:
     types: [created]
-  push:
-    branches: [feature/ci-testing-dev]
 
 permissions: {}
 
@@ -14,17 +12,13 @@ env:
 
 jobs:
   # Resolve the request identity, authorize the trigger, and freeze all PR metadata
-  # before any untrusted code is checked out. Covers both @ppu-regression comments
-  # on PRs and curated pushes to the staging branch.
+  # before any untrusted code is checked out. Covers @ppu-regression comments on PRs.
   resolve-pr:
     name: Resolve Request & Check Permissions
     if: >-
-      (github.event_name == 'issue_comment' &&
-       github.event.issue.pull_request &&
-       github.event.comment.body == '@ppu-regression') ||
-      (github.event_name == 'push' &&
-       github.repository == 't-head/tilelang-for-sail' &&
-       github.ref == 'refs/heads/feature/ci-testing-dev')
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      github.event.comment.body == '@ppu-regression'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -88,8 +82,8 @@ jobs:
             const shaPattern = /^[0-9a-f]{40}$/;
             const baseRefPattern = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$/;
             const PUSH_ALLOWED_REPO = 't-head/tilelang-for-sail';
-            const PUSH_ALLOWED_REF = 'refs/heads/feature/ci-testing-dev';
-            const PUSH_ALLOWED_BRANCH = 'feature/ci-testing-dev';
+            const PUSH_ALLOWED_REF = 'refs/heads/dev';
+            const PUSH_ALLOWED_BRANCH = 'dev';
             const strictExactString = (value, expected, label) => {
               if (typeof value !== 'string') {
                 throw new Error(`${label} is missing or not a string`);
@@ -208,7 +202,7 @@ jobs:
               requestOrder = String(rawRunId);
               requestKey = `push-${context.sha}`;
               triggerLabel =
-                `push to \`${PUSH_ALLOWED_BRANCH}\` @ \`${context.sha.substring(0, 8)}\``;
+                `workflow_dispatch on \`${PUSH_ALLOWED_BRANCH}\` @ \`${context.sha.substring(0, 8)}\``;
             } else {
               core.setFailed(`Unsupported event: ${eventName}`);
               return;
@@ -242,7 +236,7 @@ jobs:
                 : `push-${pr.head.sha}`;
               const expectedTriggerLabel = requestKind === 'comment'
                 ? `@ppu-regression (comment #${commentId})`
-                : `push to \`${PUSH_ALLOWED_BRANCH}\` @ \`${pr.head.sha.substring(0, 8)}\``;
+                : `workflow_dispatch on \`${PUSH_ALLOWED_BRANCH}\` @ \`${pr.head.sha.substring(0, 8)}\``;
               strictExactString(requestKey, expectedRequestKey, 'request_key');
               strictExactString(triggerLabel, expectedTriggerLabel, 'trigger_label');
               strictOutput(String(prNumber), 'pr_number', { maxBytes: 16 });
@@ -390,7 +384,7 @@ jobs:
                 : `push-${process.env.HEAD_SHA}`;
               const expectedTriggerLabel = requestKind === 'comment'
                 ? `@ppu-regression (comment #${process.env.COMMENT_ID})`
-                : `push to \`feature/ci-testing-dev\` @ \`${process.env.HEAD_SHA.substring(0, 8)}\``;
+                : `workflow_dispatch on \`dev\` @ \`${process.env.HEAD_SHA.substring(0, 8)}\``;
               if (process.env.REQUEST_KEY !== expectedRequestKey ||
                   process.env.TRIGGER_LABEL !== expectedTriggerLabel) {
                 throw new Error('request display metadata is inconsistent');
@@ -644,6 +638,10 @@ jobs:
             git config --global --add safe.directory '*'
 
             source /usr/local/PPU_SDK/envsetup.sh
+            # GCC's -fuse-ld=lld looks for ld.lld, but the SDK only ships the generic lld driver.
+            if [ -x /usr/local/PPU_SDK/bin/lld ] && [ ! -e /usr/local/PPU_SDK/bin/ld.lld ]; then
+              ln -sf /usr/local/PPU_SDK/bin/lld /usr/local/PPU_SDK/bin/ld.lld
+            fi
             unset PIP_INDEX_URL
             git config --global --unset-all url.https://ai-gerrit.eng.t-head.cn/Public/Github/.insteadOf 2>/dev/null || true
 
@@ -678,7 +676,7 @@ jobs:
             mkdir -p "$NEW_BUILD_DIR"
             NO_VERSION_LABEL=OFF NO_GIT_VERSION=1 \
               TILELANG_BUILD_DIR="$NEW_BUILD_DIR" \
-              python -m build --wheel || { echo "[FATAL] NEW wheel build failed"; exit 1; }
+              python -m build --wheel -C cmake.define.USE_PPU=ON || { echo "[FATAL] NEW wheel build failed"; exit 1; }
             source "$WORKSPACE/venv_new/bin/activate"
             pip install "$NEW_SRC"/dist/*.whl
             pip install pytest pyyaml==6.0.3 tabulate matplotlib einops
@@ -699,7 +697,7 @@ jobs:
             mkdir -p "$OLD_BUILD_DIR"
             NO_VERSION_LABEL=OFF NO_GIT_VERSION=1 \
               TILELANG_BUILD_DIR="$OLD_BUILD_DIR" \
-              python -m build --wheel || { echo "[FATAL] OLD wheel build failed"; exit 1; }
+              python -m build --wheel -C cmake.define.USE_PPU=ON || { echo "[FATAL] OLD wheel build failed"; exit 1; }
             source "$WORKSPACE/venv_old/bin/activate"
             pip install "$OLD_SRC"/dist/*.whl
             pip install pytest pyyaml==6.0.3 tabulate matplotlib einops
@@ -1248,7 +1246,7 @@ jobs:
                 : `push-${process.env.HEAD_SHA}`;
               const expectedTriggerLabel = requestKind === 'comment'
                 ? `@ppu-regression (comment #${process.env.COMMENT_ID})`
-                : `push to \`feature/ci-testing-dev\` @ \`${process.env.HEAD_SHA.substring(0, 8)}\``;
+                : `workflow_dispatch on \`dev\` @ \`${process.env.HEAD_SHA.substring(0, 8)}\``;
               if (process.env.REQUEST_KEY !== expectedRequestKey ||
                   process.env.TRIGGER_LABEL !== expectedTriggerLabel) {
                 throw new Error('request display metadata is inconsistent');

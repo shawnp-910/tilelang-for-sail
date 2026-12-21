@@ -56,7 +56,7 @@ def test_pipeline_cp_async_preference_prevents_automatic_aiu(num_stages):
 
 @pytest.mark.parametrize("enabled", [False, True])
 def test_plain_copy_interface_matches_automatic_selection(enabled):
-    from testing.python.kernel.test_tilelang_kernel_aiu_copy_interface import _kernel as interface_kernel
+    from testing.python.ppu.kernel.test_tilelang_kernel_aiu_copy_interface import _kernel as interface_kernel
 
     with TARGET, tvm.transform.PassContext(opt_level=3, config={"tl.disable_aiu_lower": not enabled}):
         source = lower(interface_kernel("plain"), target=TARGET).kernel_source

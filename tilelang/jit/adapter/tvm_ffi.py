@@ -96,6 +96,16 @@ class TVMFFIKernelAdapter(BaseKernelAdapter):
                 return executable(*args)
         return executable(*args)
 
+    def _call_ppu_with_torch_stream(
+        self, executable: Callable[..., Any], device: torch.device, *args: Any, has_host_mapped_params: bool = False
+    ) -> Any:
+        """Bind the PPU stream while keeping host-mapped calls on the current device."""
+        with use_raw_stream(
+            runtime.device(self.target.get_target_device_type(), device.index),
+            torch.cuda.current_stream(device).cuda_stream,
+        ):
+            return self._call_on_device(executable, None if has_host_mapped_params else device, *args)
+
     # Stream/device functors are inherited from BaseKernelAdapter
     def __init__(
         self,
@@ -370,9 +380,7 @@ class TVMFFIKernelAdapter(BaseKernelAdapter):
                 self._prepare_torch_device(out_device)
             executable = self._get_executable()
             if use_ppu_stream and out_device is not None and out_device.type == "cuda":
-                # PPU launches use a separate FFI stream context from Torch.
-                with tvm.ffi.use_raw_stream(tvm.device(19, out_device.index), torch.cuda.current_stream(out_device).cuda_stream):
-                    executable(*tensor_list)
+                self._call_ppu_with_torch_stream(executable, out_device, *tensor_list, has_host_mapped_params=has_host_mapped_params)
             elif has_host_mapped_params and out_device is None:
                 # CPU tensors do not propagate an accelerator stream through
                 # DLPack. All-host signatures still follow Torch's capture.
@@ -440,7 +448,11 @@ class TVMFFIKernelAdapter(BaseKernelAdapter):
                 # a zero-element anchor solely for that allocator/device state.
                 allocator_anchor = torch.empty(0, device=device)
 
-            result = self._call_on_device(self._get_executable(), None if has_host_mapped_params else device, *inputs, allocator_anchor)
+            executable = self._get_executable()
+            if isinstance(self.target, Target) and self.target.kind.name == "ppu" and not has_host_mapped_params and device.type == "cuda":
+                result = self._call_ppu_with_torch_stream(executable, device, *inputs, allocator_anchor)
+            else:
+                result = self._call_on_device(executable, None if has_host_mapped_params else device, *inputs, allocator_anchor)
             if len(self.result_idx) == 1:
                 return result
             return list(result)
@@ -485,8 +497,7 @@ class TVMFFIKernelAdapter(BaseKernelAdapter):
         adapter.libpath = kernel_lib_path
         adapter.kernel_global_source = device_kernel_source.text
         adapter.rt_mod = None
-        # Match the fresh-compile path: Executable exposes .jit() on cache hits too.
-        adapter.executable = runtime.Executable(runtime.load_module(kernel_lib_path))
+        adapter.executable = runtime.load_module(kernel_lib_path)
         adapter._ffi_callee_allocated_output_abi = adapter._uses_ffi_callee_allocated_output_abi()
         adapter.dynamic_symbolic_map = None if adapter._ffi_callee_allocated_output_abi else adapter._process_dynamic_symbolic()
         adapter._executable_lock = threading.Lock()

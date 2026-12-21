@@ -23,7 +23,7 @@ def with_aiu_lower_tuning(configs):
     for cfg in configs:
         for val in (True, False):
             new_cfg = dict(cfg)
-            new_cfg["pass_configs"] = {tilelang.PassConfigKey.TL_DISABLE_AIU_LOWER: val}
+            new_cfg["pass_configs"] = {tilelang.ppu.PassConfigKey.TL_DISABLE_AIU_LOWER: val}
             expanded.append(new_cfg)
     return expanded
 

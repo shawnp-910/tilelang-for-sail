@@ -146,6 +146,74 @@ def test_scalar_parameter_subbyte_output_shape_uses_packed_last_dim():
     assert result.device == torch.device("cpu")
 
 
+@pytest.mark.skipif(not hasattr(torch, "float4_e2m1fn_x2"), reason="PyTorch float4_e2m1fn_x2 dtype is unavailable")
+def test_subbyte_static_shape_and_stride_use_physical_units():
+    from tilelang.engine.param import KernelParam
+    from tilelang.jit.adapter.cython.adapter import CythonKernelAdapter, CythonKernelWrapper
+    from unittest.mock import Mock
+
+    buffer = tvm.tirx.decl_buffer((2, 4), str(T.float4_e2m1fn), name="A", strides=(8, 1))
+    func = tvm.tirx.PrimFunc([buffer.data], tvm.tirx.Evaluate(0), buffer_map={buffer.data: buffer})
+    adapter = CythonKernelAdapter.__new__(CythonKernelAdapter)
+    adapter.ir_module = tvm.IRModule({"main": func})
+    adapter.result_idx = []
+    adapter.target = tvm.target.Target("c")
+    params = [KernelParam.from_buffer(buffer)]
+    lib = Mock()
+    lib.call.return_value = 0
+    wrapper = CythonKernelWrapper([], params, lib)
+    wrapper.set_dynamic_symbolic_map(adapter._process_dynamic_symbolic())
+    wrapper.set_dynamic_symbolic_sources(adapter._process_dynamic_symbolic_sources())
+    wrapper.set_ptr_map(adapter._process_ptr_map())
+    wrapper.set_buffer_dtype_map(adapter._process_buffer_dtype())
+    wrapper.set_buffer_device_map(adapter._process_buffer_device())
+    shapes, strides, contiguous = adapter._process_static_buffer_infos()
+    wrapper.set_static_shape_map(shapes)
+    wrapper.set_static_strides_map(strides)
+    wrapper.set_static_contiguous_list(contiguous)
+
+    wrapper.forward([torch.empty_strided((2, 2), (4, 1), dtype=torch.uint8)], stream=0)
+    with pytest.raises(ValueError, match="Static shape mismatch"):
+        wrapper.forward([torch.empty_strided((2, 3), (4, 1), dtype=torch.uint8)], stream=0)
+    with pytest.raises(ValueError, match="Static stride mismatch"):
+        wrapper.forward([torch.empty_strided((2, 2), (5, 1), dtype=torch.uint8)], stream=0)
+
+
+@pytest.mark.skipif(not hasattr(torch, "float4_e2m1fn_x2"), reason="PyTorch float4_e2m1fn_x2 dtype is unavailable")
+def test_subbyte_dynamic_output_uses_packed_input_shape():
+    from tilelang.engine.param import KernelParam
+    from tilelang.jit.adapter.cython.adapter import CythonKernelAdapter, CythonKernelWrapper
+    from tilelang.jit.adapter.utils import get_output_scalar_dim_map
+    from unittest.mock import Mock
+
+    size = tvm.tirx.Var("size", "int64")
+    source = tvm.tirx.decl_buffer((size,), str(T.float4_e2m1fn), name="source")
+    output = tvm.tirx.decl_buffer((size,), str(T.float4_e2m1fn), name="output")
+    func = tvm.tirx.PrimFunc([source.data, output.data], tvm.tirx.Evaluate(0), buffer_map={source.data: source, output.data: output})
+    adapter = CythonKernelAdapter.__new__(CythonKernelAdapter)
+    adapter.ir_module = tvm.IRModule({"main": func})
+    adapter.result_idx = [1]
+    adapter.target = tvm.target.Target("c")
+    params = [KernelParam.from_buffer(source), KernelParam.from_buffer(output)]
+    lib = Mock()
+    lib.call.return_value = 0
+    wrapper = CythonKernelWrapper([1], params, lib, lambda: torch.device("cpu"), lambda device: 0)
+    wrapper.set_dynamic_symbolic_map(adapter._process_dynamic_symbolic())
+    wrapper.set_dynamic_symbolic_sources(adapter._process_dynamic_symbolic_sources())
+    wrapper.set_output_scalar_dim_map(get_output_scalar_dim_map(func, adapter.result_idx))
+    wrapper.set_ptr_map(adapter._process_ptr_map())
+    wrapper.set_buffer_dtype_map(adapter._process_buffer_dtype())
+    wrapper.set_buffer_device_map(adapter._process_buffer_device())
+    shapes, strides, contiguous, *_ = adapter._process_static_buffer_infos()
+    wrapper.set_static_shape_map(shapes)
+    wrapper.set_static_strides_map(strides)
+    wrapper.set_static_contiguous_list(contiguous)
+
+    result = wrapper.forward([torch.empty(4, dtype=torch.uint8)], stream=0)
+    assert result.shape == (4,)
+    assert result.dtype == torch.float4_e2m1fn_x2
+
+
 def test_scalar_parameter_output_shape_disk_cache(tmp_path, monkeypatch):
     """Load scalar shapes through the disk cache and the real Cython adapter."""
     from types import SimpleNamespace
@@ -203,14 +271,18 @@ def test_scalar_parameter_output_shape_disk_cache(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("present", [(True, True), (True, False), (False, True), (False, False)])
-def test_cython_dynamic_symbol_shared_by_shape_and_stride(present):
-    """Each non-null carrier must retain whether it supplies a shape or stride."""
+@pytest.mark.parametrize("packed", [False, True])
+def test_cython_dynamic_symbol_shared_by_shape_and_stride(present, packed):
+    """Each non-null carrier retains its shape/stride role and packing scale."""
     from tilelang.engine.param import KernelParam
     from tilelang.jit.adapter.cython.adapter import CythonKernelAdapter, CythonKernelWrapper
 
+    if packed and not hasattr(torch, "float4_e2m1fn_x2"):
+        pytest.skip("PyTorch float4_e2m1fn_x2 dtype is unavailable")
+    dtype = str(T.float4_e2m1fn) if packed else "float32"
     size = tvm.tirx.Var("size", "int64")
-    a_buffer = tvm.tirx.decl_buffer((2, 3), "float32", name="A", strides=(size, 1))
-    b_buffer = tvm.tirx.decl_buffer((size,), "float32", name="B")
+    a_buffer = tvm.tirx.decl_buffer((2, 4 if packed else 3), dtype, name="A", strides=(size, 1))
+    b_buffer = tvm.tirx.decl_buffer((size,), dtype, name="B")
     func = tvm.tirx.PrimFunc(
         [a_buffer.data, b_buffer.data], tvm.tirx.Evaluate(0), buffer_map={a_buffer.data: a_buffer, b_buffer.data: b_buffer}
     )
@@ -237,10 +309,11 @@ def test_cython_dynamic_symbol_shared_by_shape_and_stride(present):
     wrapper.set_static_strides_map(strides)
     wrapper.set_static_contiguous_list(contiguous)
 
-    a = torch.empty_strided((2, 3), (4, 1)) if present[0] else None
-    b = torch.empty((4,)) if present[1] else None
+    torch_dtype = torch.uint8 if packed else torch.float32
+    a = torch.empty_strided((2, 2 if packed else 3), (4, 1), dtype=torch_dtype) if present[0] else None
+    b = torch.empty((4,), dtype=torch_dtype) if present[1] else None
     wrapper.forward([a, b], stream=0)
-    assert lib.symbol == (4 if any(present) else 0)
+    assert lib.symbol == ((8 if packed else 4) if any(present) else 0)
 
 
 def test_host_mapped_wrapper_keeps_default_cuda_resolver(monkeypatch):

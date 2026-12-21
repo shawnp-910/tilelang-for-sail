@@ -53,6 +53,10 @@ class BackendModule:
     callbacks: Mapping[str, BackendCallback] = field(default_factory=dict)
     # Identity of the toolchain used by this backend (0-arg or (execution_backend, pass_configs)).
     toolchain_stamp: ToolchainStamp | None = None
+    # Grouped compilation merges multiple kernels into one TVM-FFI device module.
+    supports_grouped_tvm_ffi: bool = False
+    # Benchmark workers for these target kinds can bind devices through torch.cuda.
+    supports_multi_device_benchmark: bool = False
     _toolchain_stamp_arity: int = field(init=False, repr=False, compare=False, default=0)
 
     def __post_init__(self) -> None:

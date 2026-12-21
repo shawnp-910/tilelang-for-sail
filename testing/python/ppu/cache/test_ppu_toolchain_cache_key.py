@@ -15,7 +15,7 @@ from tilelang.cache import _resolve_cache_dispatch
 from tilelang.contrib import hgcc, hgrtc
 from tilelang.jit.adapter.hgrtc import is_hgrtc_available
 from tilelang.ppu import backend as ppu_backend
-from tilelang.transform import PassConfigKey
+from tilelang.ppu.pass_config import PassConfigKey
 from tilelang.transform.pass_config import normalize_pass_configs
 
 requires_hgrtc = pytest.mark.skipif(not is_hgrtc_available(), reason="PPU SDK is required for hgrtc")

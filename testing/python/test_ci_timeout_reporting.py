@@ -206,3 +206,68 @@ def test_run_python_test_timeout_keeps_failure_contract(tmp_path: Path, monkeypa
             "reason": "TIMEOUT",
         }
     ]
+
+
+def test_merge_preserves_skipped_testcases(tmp_path: Path):
+    pass_xml = tmp_path / "pass.xml"
+    skip_xml = tmp_path / "skip.xml"
+    merged_xml = tmp_path / "merged.xml"
+    _write_pass_xml(pass_xml)
+    root = ET.Element("testsuites")
+    suite = ET.SubElement(root, "testsuite", tests="2", failures="0", errors="0", skipped="1", time="0.100")
+    ET.SubElement(suite, "testcase", classname="testing.python.test_ok", name="test_ok")
+    skipped_case = ET.SubElement(suite, "testcase", classname="testing.python.test_skip", name="test_skip")
+    ET.SubElement(skipped_case, "skipped", message="unsupported")
+    ET.ElementTree(root).write(skip_xml, encoding="utf-8", xml_declaration=True)
+
+    assert TEST_RUNNER.merge_junit_xml([str(pass_xml), str(skip_xml)], str(merged_xml))
+    merged_suite = ET.parse(merged_xml).find("testsuite")
+    assert merged_suite is not None
+    assert merged_suite.get("tests") == "3"
+    assert merged_suite.get("skipped") == "1"
+    assert len(merged_suite.findall("testcase")) == 3
+    assert merged_suite.find("testcase/skipped") is not None
+
+
+def test_dump_skip_list_records_partial_skips(tmp_path: Path):
+    output_path = tmp_path / "skip_list.json"
+    result = TEST_RUNNER.TestResult(
+        TEST_RUNNER.TestConfig("testing/python/test_partial_skip.py", "test_partial_skip"),
+        returncode=0,
+        xml_tests=2,
+        xml_skipped=1,
+    )
+
+    TEST_RUNNER.dump_skip_list([result], str(output_path))
+
+    assert json.loads(output_path.read_text(encoding="utf-8")) == [
+        {
+            "file_path": "testing/python/test_partial_skip.py",
+            "test_filter": "test_partial_skip",
+            "extra_args": [],
+            "reason": "SKIPPED",
+        }
+    ]
+
+
+def test_load_skip_missing_file_fails_closed_in_ci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CI_TEST_PLATFORM", "missing-board")
+    with pytest.raises(FileNotFoundError, match="missing-board_skip.json"):
+        TEST_RUNNER.load_skip()
+
+
+def test_load_skip_missing_file_is_optional_without_platform(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CI_TEST_PLATFORM", raising=False)
+    assert TEST_RUNNER.load_skip() == set()
+
+
+def test_main_returns_failure_when_no_tests_are_collected(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(TEST_RUNNER, "scan_cases", lambda target: ([], []))
+    monkeypatch.setattr(sys, "argv", ["test_tilelang.py"])
+    assert TEST_RUNNER.main() == 1
+
+
+def test_reorder_aiu_loads_is_not_collect_ignored():
+    assert "testing/python/transform/test_tilelang_transform_reorder_aiu_loads.py" not in TEST_RUNNER.COLLECT_IGNORE_PATHS

@@ -30,7 +30,7 @@
 # same image family since v0.1.11):
 #   source /usr/local/PPU_SDK/envsetup.sh
 #   pip install wheel build setuptools cython packaging 'setuptools==68.1.2'
-#   NO_VERSION_LABEL=OFF python -m build --wheel && pip install dist/tilelang*.whl
+#   NO_VERSION_LABEL=OFF python -m build --wheel -C cmake.define.USE_PPU=ON && pip install dist/tilelang*.whl
 # with one deliberate deviation: NO_GIT_VERSION is NOT set, so the git
 # hash lands in the wheel version (tilelang-0.1.12+ppu.1.0.0.git<hash>).
 # dev and v0.1.12 share the 0.1.12 base version; without the hash their
@@ -61,11 +61,6 @@ on:
   # provide before the file exists on the default branch. GitHub Actions
   # runs the workflow definition from the pushed commit, so this exercises
   # exactly the file being validated. After the branch merges into dev the
-  # filter no longer matches and the trigger goes inert — pushes to dev do
-  # NOT start builds.
-  push:
-    branches:
-      - feature/ci-build-matrix
   workflow_dispatch:
     inputs:
       refs:
@@ -115,6 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           matrix=$(python3 - "$REFS" "$EVENT_NAME" <<'PYEOF'
+          import base64
           import json
           import os
           import re
@@ -146,9 +142,12 @@ jobs:
           # are always built. Non-schedule triggers never skip anything.
           state_dir = os.environ.get("STATE_DIR")
           repo = os.environ["GITHUB_REPOSITORY"]
-          url = "https://x-access-token:{}@github.com/{}.git".format(
-              os.environ["GITHUB_TOKEN"], repo)
-          # Take one exact heads/tags snapshot; never expose the token-bearing URL in error logs.
+          os.environ["GIT_CONFIG_COUNT"] = "1"
+          os.environ["GIT_CONFIG_KEY_0"] = "http.extraHeader"
+          os.environ["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + base64.b64encode(
+              f"x-access-token:{os.environ['GITHUB_TOKEN']}".encode()).decode()
+          url = f"https://github.com/{repo}.git"
+          # Take one exact heads/tags snapshot without putting credentials in the URL.
           try:
               proc = subprocess.run(["git", "ls-remote", "--heads", "--tags", url],
                                     capture_output=True, text=True, check=False, timeout=60)
@@ -278,7 +277,7 @@ jobs:
 
       - name: Build wheel on PPU
         id: ppu-build
-        uses: t-head/ci-infra/cluster-run@main
+        uses: t-head/ci-infra/cluster-run@40165c945cba33ac7b16b41c4485fe53b68f581f
         env:
           SOURCE_REPO: ${{ matrix.entry.repo }}
           SOURCE_COMMIT: ${{ matrix.entry.commit }}
@@ -312,6 +311,10 @@ jobs:
             # PPU SDK is pre-installed in the docker image
             source /usr/local/PPU_SDK/envsetup.sh
             echo "[INFO] PPU_SDK=$PPU_SDK"
+            # GCC's -fuse-ld=lld looks for ld.lld, but the SDK only ships the generic lld driver.
+            if [ -x /usr/local/PPU_SDK/bin/lld ] && [ ! -e /usr/local/PPU_SDK/bin/ld.lld ]; then
+              ln -sf /usr/local/PPU_SDK/bin/lld /usr/local/PPU_SDK/bin/ld.lld
+            fi
 
             # ── Uninstall any image-bundled tilelang before building from source ──
             echo "[INFO] tilelang-related packages before uninstall:"; pip list 2>/dev/null | grep -i tilelang || true
@@ -347,7 +350,7 @@ jobs:
             ERROR_LOG="error.log"
             echo "START TO BUILD WHEEL"
             set +e
-            python -m build --wheel > "$LOG_FILE" 2> "$ERROR_LOG"
+            python -m build --wheel -C cmake.define.USE_PPU=ON > "$LOG_FILE" 2> "$ERROR_LOG"
             BUILD_EXIT_CODE=$?
             set -e
             if [ "$BUILD_EXIT_CODE" -ne 0 ]; then
@@ -525,7 +528,7 @@ jobs:
       fail-fast: false
       matrix:
         entry: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
-    uses: t-head/ci-infra/.github/workflows/push-tmp-wheel.yml@main
+    uses: t-head/ci-infra/.github/workflows/push-tmp-wheel.yml@40165c945cba33ac7b16b41c4485fe53b68f581f
     with:
       artifact_name: tilelang-wheel-${{ github.run_id }}-${{ matrix.entry.safe_id }}
       repo: ${{ matrix.entry.repo }}

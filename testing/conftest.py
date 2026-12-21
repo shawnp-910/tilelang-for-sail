@@ -84,6 +84,12 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
             "Skipped the Ascend test suite: the Ascend backend is not built into this library.",
         )
         return
+    if executed_count == 0 and getattr(config, "_ppu_suite_gated", False):
+        terminalreporter.write_sep(
+            "-",
+            "Skipped the PPU test suite: the PPU backend is not built into this library.",
+        )
+        return
     if executed_count == 0:
         terminalreporter.write_sep(
             "!",

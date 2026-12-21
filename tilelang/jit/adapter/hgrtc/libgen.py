@@ -22,27 +22,33 @@ import logging
 import os
 import os.path as osp
 import tempfile
+import threading
 from types import ModuleType
 
 from tvm.target import Target
 
 from tilelang.jit.adapter.libgen import LibraryGenerator
+from tilelang.ppu.pass_config import PassConfigKey as PPUPassConfigKey
 from tilelang.transform import PassConfigKey
 
 logger = logging.getLogger(__name__)
 
 _hg_driver_lib = None
+_hg_primary_contexts: dict[int, ctypes.c_void_p] = {}
+_hg_context_lock = threading.Lock()
 
 
 def _get_hg_driver():
-    """Lazily load libhggc.so and perform one-time hgInit(0).
-
-    HGGC driver must be initialized explicitly before any hgModule*/hgLaunch* call.
-    """
+    """Initialize HGGC once without changing the caller's current device."""
     global _hg_driver_lib
-    if _hg_driver_lib is not None:
-        return _hg_driver_lib
+    if _hg_driver_lib is None:
+        with _hg_context_lock:
+            if _hg_driver_lib is None:
+                _hg_driver_lib = _load_hg_driver()
+    return _hg_driver_lib
 
+
+def _load_hg_driver():
     ppu_sdk = os.environ.get("PPU_SDK")
     if not ppu_sdk:
         raise RuntimeError(
@@ -69,32 +75,12 @@ def _get_hg_driver():
     if res != 0:
         raise RuntimeError(f"hgInit(0) failed: HGresult={res}")
 
-    # A current context is required before any hgModule*/hgLaunch* call —
-    # hgModuleLoadData returns HGGC_ERROR_INVALID_CONTEXT (201) otherwise.
-    # Mirrors EnsureCurrentPPUContext in src/ppu/codegen/rt_mod_ppu.cc
-    # (hgInit + device context), but stays purely on driver APIs so no
-    # second library (libhggcrt/libhggc_wrapper) is needed. The primary
-    # context is process-wide per device, so it is shared with torch's
-    # PPU runtime allocations.
     lib.hgDeviceGet.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
     lib.hgDeviceGet.restype = ctypes.c_int
     lib.hgDevicePrimaryCtxRetain.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_int]
     lib.hgDevicePrimaryCtxRetain.restype = ctypes.c_int
     lib.hgCtxSetCurrent.argtypes = [ctypes.c_void_p]
     lib.hgCtxSetCurrent.restype = ctypes.c_int
-    dev = ctypes.c_int(0)
-    res = lib.hgDeviceGet(ctypes.byref(dev), 0)
-    if res != 0:
-        raise RuntimeError(f"hgDeviceGet(0) failed: HGresult={res}")
-    ctx = ctypes.c_void_p()
-    res = lib.hgDevicePrimaryCtxRetain(ctypes.byref(ctx), dev)
-    if res != 0:
-        raise RuntimeError(f"hgDevicePrimaryCtxRetain failed: HGresult={res}")
-    res = lib.hgCtxSetCurrent(ctx)
-    if res != 0:
-        raise RuntimeError(f"hgCtxSetCurrent failed: HGresult={res}")
-    # Keep the retained primary context referenced for the process lifetime.
-    lib._hg_primary_ctx = ctx
 
     lib.hgModuleLoadData.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
     lib.hgModuleLoadData.restype = ctypes.c_int
@@ -103,8 +89,47 @@ def _get_hg_driver():
     lib.hgModuleUnload.argtypes = [ctypes.c_void_p]
     lib.hgModuleUnload.restype = ctypes.c_int
 
-    _hg_driver_lib = lib
+    lib.hgFuncSetAttribute.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    lib.hgFuncSetAttribute.restype = ctypes.c_int
+    lib.hgLaunchKernel.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint,
+        ctypes.c_uint,
+        ctypes.c_uint,
+        ctypes.c_uint,
+        ctypes.c_uint,
+        ctypes.c_uint,
+        ctypes.c_uint,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+    ]
+    lib.hgLaunchKernel.restype = ctypes.c_int
     return lib
+
+
+def _ensure_hg_device(device_id: int | None):
+    """Share one retained primary context per device for the process lifetime."""
+    drv = _get_hg_driver()
+    if device_id is None:
+        device_id = 0
+    device_id = int(device_id)
+    with _hg_context_lock:
+        ctx = _hg_primary_contexts.get(device_id)
+        if ctx is None:
+            dev = ctypes.c_int(device_id)
+            res = drv.hgDeviceGet(ctypes.byref(dev), device_id)
+            if res != 0:
+                raise RuntimeError(f"hgDeviceGet({device_id}) failed: HGresult={res}")
+            ctx = ctypes.c_void_p()
+            res = drv.hgDevicePrimaryCtxRetain(ctypes.byref(ctx), dev)
+            if res != 0:
+                raise RuntimeError(f"hgDevicePrimaryCtxRetain({device_id}) failed: HGresult={res}")
+            _hg_primary_contexts[device_id] = ctx
+    # The current context is thread-local, even on a cache hit.
+    res = drv.hgCtxSetCurrent(ctx)
+    if res != 0:
+        raise RuntimeError(f"hgCtxSetCurrent({device_id}) failed: HGresult={res}")
 
 
 class HGRTCLibraryGenerator(LibraryGenerator):
@@ -199,6 +224,12 @@ class HGRTCLibraryGenerator(LibraryGenerator):
         # <base>.py.
         self.pypath = osp.splitext(lib_path)[0] + ".py"
         self.pymodule = self.import_from_file("kernel", self.pypath)
+        # Older disk caches embed a per-launcher primary context pool.
+        if hasattr(self.pymodule, "_hg_primary_contexts"):
+            self.pymodule._ensure_hg_device = _ensure_hg_device
+        import torch
+
+        self._device_id = torch.cuda.current_device()
 
         # Load the .hgbin through the HGGC driver.
         self._load_module(lib_path)
@@ -206,7 +237,7 @@ class HGRTCLibraryGenerator(LibraryGenerator):
     def compile_lib(self, timeout: float | None = None):
         """Compile PPU device source to .hgbin and write output files.
 
-        hgcc is spawned by default; pass_configs={PassConfigKey.TL_PPU_COMPILER:
+        hgcc is spawned by default; pass_configs={PPUPassConfigKey.TL_PPU_COMPILER:
         "hgrtc"} compiles in-process instead (see tilelang/contrib/hgrtc.py).
 
         Output artifacts (all in temp directory):
@@ -224,7 +255,7 @@ class HGRTCLibraryGenerator(LibraryGenerator):
         from tilelang.contrib import hgcc, hgrtc
 
         cfg = self.pass_configs or {}
-        compiler = str(cfg.get(PassConfigKey.TL_PPU_COMPILER, "hgcc"))
+        compiler = str(cfg.get(PPUPassConfigKey.TL_PPU_COMPILER, "hgcc"))
         if compiler == "hgrtc":
             compile_fn = hgrtc.compile_ppu
         elif compiler == "hgcc":
@@ -274,6 +305,7 @@ class HGRTCLibraryGenerator(LibraryGenerator):
     def _load_module(self, lib_path: str):
         """Load a compiled .hgbin through the HGGC driver (ctypes)."""
         drv = _get_hg_driver()
+        self.pymodule._ensure_hg_device(self._device_id)
         with open(lib_path, "rb") as f:
             data = f.read()
         # Keep the image buffer alive for the lifetime of the module.
@@ -287,21 +319,27 @@ class HGRTCLibraryGenerator(LibraryGenerator):
     def get_kernel(self, name: str):
         """Return the HGfunction handle (ctypes.c_void_p) of a kernel in the loaded PPU module."""
         drv = _get_hg_driver()
+        self.pymodule._ensure_hg_device(self._device_id)
         func = ctypes.c_void_p()
         res = drv.hgModuleGetFunction(ctypes.byref(func), self.hgmod, name.encode("utf-8"))
         if res != 0 or not func:
             raise RuntimeError(f"hgModuleGetFunction({name}) failed: HGresult={res}")
         return func
 
-    def __del__(self):
-        """Cleanup: unload the HGGC module when the object is destroyed.
-
-        Failure to unload is logged but not raised (destructor can't fail).
-        """
+    def unload(self, strict=False):
         hgmod = getattr(self, "hgmod", None)
         if hgmod:
             try:
-                _get_hg_driver().hgModuleUnload(hgmod)
-            except Exception:
-                logger.warning(f"Failed to unload PPU module: {self.libpath}")
+                self.pymodule._ensure_hg_device(self._device_id)
+                res = _get_hg_driver().hgModuleUnload(hgmod)
+                if res != 0:
+                    raise RuntimeError(f"hgModuleUnload failed: HGresult={res}")
+            except Exception as err:
+                if strict:
+                    raise
+                logger.warning(f"Failed to unload PPU module {self.libpath}: {err}")
+                return
             self.hgmod = None
+
+    def __del__(self):
+        self.unload()

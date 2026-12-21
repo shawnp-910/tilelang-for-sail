@@ -5896,6 +5896,7 @@ void CodeGenTileLangPTO::VisitExpr_(const CallNode *op,
   if (is_atomic_add || is_atomic_max || is_atomic_min) {
     ICHECK(inside_simtvf_body_)
         << "PTO atomic operations must be used inside T.SimtVF";
+    tl::EnsureDeviceAtomicScope(op, "PTO");
     ICHECK(op->args.size() == 2U || op->args.size() == 3U)
         << "PTO atomic operations expect dst_ptr, value[, memory_order]";
 

@@ -10,7 +10,6 @@ from tilelang.backend.target import determine_target
 from tilelang.cuda.target import target_is_cuda
 from tilelang.env import CacheState
 from tilelang.rocm.target import target_is_cdna, target_is_gfx950
-from tilelang.ppu.target import target_is_ppu
 from tvm.testing.utils import Feature, requires_cuda, requires_package, requires_llvm, requires_metal, requires_rocm, _compose
 
 from tilelang.utils.tensor import torch_assert_close as torch_assert_close
@@ -30,6 +29,7 @@ __all__ = (
         "requires_ppu_compute_version",
         "main",
         "ascend_backend_compiled",
+        "ppu_backend_compiled",
         "requires_ascend",
         "requires_cutedsl",
         "requires_cuda_compute_version",
@@ -209,24 +209,32 @@ def requires_gfx950(func):
     return _compose([func], marks)
 
 
-def _check_is_ppu() -> bool:
+def ppu_backend_compiled() -> bool:
     try:
-        target = determine_target("auto", return_object=True)
-        return target_is_ppu(target)
-    except (ValueError, RuntimeError, AttributeError):
+        import tvm
+
+        return tvm.ffi.get_global_func("target.build.tilelang_ppu_without_compile", allow_missing=True) is not None
+    except Exception:
         return False
 
 
-def requires_ppu(func):
-    """Skip the test unless the target is PPU."""
-    is_ppu = _check_is_ppu()
-    marks = [
-        pytest.mark.skipif(
-            not is_ppu,
-            reason="Requires PPU target",
-        ),
-    ]
-    return _compose([func], marks)
+def _ppu_device_available() -> bool:
+    try:
+        import tvm
+
+        target = tvm.target.Target({"kind": "ppu", "arch": "ppu_10"})
+        device_type = target.get_target_device_type()
+        return bool(tvm.device(device_type, 0).exist)
+    except Exception:
+        return False
+
+
+requires_ppu = Feature(
+    "ppu",
+    "PPU",
+    compile_time_check=ppu_backend_compiled,
+    run_time_check=_ppu_device_available,
+)
 
 
 # pytest.main() wrapper to allow running single test file
@@ -355,10 +363,10 @@ def requires_ppu_compute_version(major_version, minor_version=0, mode="ge"):
         else:
             raise ValueError(f"Invalid mode: {mode}")
 
-    is_ppu = _check_is_ppu()
     requires = [
+        *requires_ppu.marks(),
         pytest.mark.skipif(
-            not is_ppu,
+            not _ppu_device_available(),
             reason="Requires PPU target",
         ),
         pytest.mark.skipif(

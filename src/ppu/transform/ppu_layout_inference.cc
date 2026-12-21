@@ -53,6 +53,7 @@
 #include "arith/ir_mutator_with_analyzer.h"
 #include "arith/ir_visitor_with_analyzer.h"
 #include "backend/common/target_utils.h"
+#include "ppu/op/builtin.h"
 #include "tir/transforms/ir_utils.h"
 
 namespace tvm {

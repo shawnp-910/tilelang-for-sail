@@ -7,7 +7,7 @@ import torch
 import tilelang
 import tilelang.ppu.language as T
 from tilelang.env import ACTLIZE_INCLUDE_DIR
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 
 from ppu_example_gemm_fp4 import _dequant_fp4, _gen_fp4_inputs
 

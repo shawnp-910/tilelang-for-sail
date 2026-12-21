@@ -26,8 +26,6 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kEnableAsyncCopy, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kReducerForceBaseline, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kEnableReducerPlanVerbose, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kLayoutCostModel, ffi::String);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPpuEnableN8Compat, Bool);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPpuForceGemmN8, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kEnableVectorizePlannerVerbose, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kStorageRewriteDetectInplace, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kASTPrintEnable, Bool);
@@ -35,7 +33,6 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kLayoutVisualizationEnable, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kLayoutVisualizationFormats, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kDeviceCompileFlags, ffi::Array<ffi::String>);
 TVM_REGISTER_PASS_CONFIG_OPTION(kCUDACompiler, ffi::String);
-TVM_REGISTER_PASS_CONFIG_OPTION(kPPUCompiler, ffi::String);
 TVM_REGISTER_PASS_CONFIG_OPTION(kEmitLineDirectives, Integer);
 TVM_REGISTER_PASS_CONFIG_OPTION(kDisableDataRaceCheck, Bool);
 TVM_REGISTER_PASS_CONFIG_OPTION(kDisableBufferInitCheck, Bool);
@@ -264,6 +261,14 @@ std::string GetAtomicScope(const CallNode *call) {
       << call->op
       << " scope must be a constant string: block, device or system";
   return scope->value;
+}
+
+void EnsureDeviceAtomicScope(const CallNode *call, const char *backend) {
+  const std::string scope = GetAtomicScope(call);
+  ICHECK(scope == "device")
+      << "Non-device-scope atomics are not implemented by the " << backend
+      << " backend (got scope=\"" << scope
+      << "\"); block and system scope require the PPU backend";
 }
 
 TIR_DEFINE_TL_BUILTIN(atomic_or_elem_op)

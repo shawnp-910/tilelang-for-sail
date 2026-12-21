@@ -28,7 +28,7 @@ def _make_pipeline_copy_kernel(dtype, rows, inner, tiles, swizzle):
         with T.Kernel(1, threads=128):
             S = T.alloc_shared((rows, inner), dtype)
             if swizzle:
-                T.annotate_layout({S: tilelang.layout.make_ppu_swizzled_layout(S)})
+                T.annotate_layout({S: tilelang.ppu.make_ppu_swizzled_layout(S)})
             for k in T.Pipelined(tiles, num_stages=2):
                 T.copy(A[k, 0:rows, 0:inner], S[0:rows, 0:inner])
                 T.copy(S[0:rows, 0:inner], B[k, 0:rows, 0:inner])

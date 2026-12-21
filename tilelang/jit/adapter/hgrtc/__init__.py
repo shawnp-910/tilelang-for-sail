@@ -33,7 +33,13 @@ def is_hgrtc_available() -> bool:
     Hgrtc only needs the PPU SDK (hgcc + libhggc.so), not cuda-python.
     """
     sdk = os.environ.get("PPU_SDK")
-    return bool(sdk) and os.path.exists(os.path.join(sdk, "bin", "hgcc"))
+    if not sdk or not os.path.isfile(os.path.join(sdk, "bin", "hgcc")):
+        return False
+    candidates = [
+        os.path.join(sdk, "lib", "libhggc.so"),
+        os.path.join(sdk, "targets", "x86_64-linux", "lib", "libhggc.so"),
+    ]
+    return any(os.path.isfile(candidate) for candidate in candidates)
 
 
 def check_hgrtc_available():

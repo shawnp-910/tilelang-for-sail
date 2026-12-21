@@ -3,7 +3,7 @@
 import pytest
 
 import tilelang
-import tilelang.language as T
+import tilelang.ppu.language as T
 from tilelang.backend.device_codegen import DeviceCodegen
 from tilelang.backend.pass_pipeline.pipeline import PassPipeline
 from tvm import IRModule, tirx
@@ -109,7 +109,11 @@ def test_native_codegen_device_scope(operation, explicit, backend):
     if explicit:
         call = tirx.Call(call.dtype, call.op, [*call.args, tirx.StringImm("device")])
     source = _native_codegen(backend, buffer, call).inspect_source()
-    assert f"Atomic{'AddRet' if operation == 'add_ret' else operation.capitalize()}(" in source
+    if backend == "cutedsl":
+        expected = "AtomicAdd(" if operation in ("add", "add_ret") else f"Atomic{operation.capitalize()}("
+    else:
+        expected = f"Atomic{'AddRet' if operation == 'add_ret' else operation.capitalize()}("
+    assert expected in source
 
 
 @pytest.mark.parametrize("return_prev", [False, True])

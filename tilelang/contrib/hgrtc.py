@@ -15,6 +15,7 @@ import os
 import os.path as osp
 import shlex
 import threading
+import warnings
 from functools import cache
 
 from tvm.target import Target
@@ -92,6 +93,11 @@ def _get_hgrtc_lib() -> ctypes.CDLL:
 def _error_string(lib: ctypes.CDLL, result: int) -> str:
     text = lib.hgrtcGetErrorString(result)
     return text.decode("utf-8", errors="replace") if text else f"hgrtc error {result}"
+
+
+def _check_result(lib: ctypes.CDLL, result: int, action: str) -> None:
+    if result != 0:
+        raise RuntimeError(f"{action}: {_error_string(lib, result)}")
 
 
 @cache
@@ -192,21 +198,22 @@ def compile_ppu(
     # hgrtc may not be thread-safe; keep the whole program lifetime under the lock.
     with _HGRTC_LOCK:
         result = lib.hgrtcCreateProgram(ctypes.byref(program), code.encode("utf-8"), b"tvm_kernels", 0, None, None)
-        if result != 0:
-            raise RuntimeError(f"Failed to create hgrtc program: {_error_string(lib, result)}")
+        _check_result(lib, result, "Failed to create hgrtc program")
         try:
             opts = [opt.encode("utf-8") for opt in final_options]
             opt_array = (ctypes.c_char_p * len(opts))(*opts)
-            result = lib.hgrtcCompileProgram(program, len(opts), opt_array)
+            compile_result = lib.hgrtcCompileProgram(program, len(opts), opt_array)
 
-            size = ctypes.c_size_t()
-            lib.hgrtcGetProgramLogSize(program, ctypes.byref(size))
-            log_buf = ctypes.create_string_buffer(max(size.value, 1))
-            lib.hgrtcGetProgramLog(program, log_buf)
+            log_size = ctypes.c_size_t()
+            result = lib.hgrtcGetProgramLogSize(program, ctypes.byref(log_size))
+            _check_result(lib, result, "Failed to get hgrtc program log size")
+            log_buf = ctypes.create_string_buffer(max(log_size.value, 1))
+            result = lib.hgrtcGetProgramLog(program, log_buf)
+            _check_result(lib, result, "Failed to get hgrtc program log")
             log = log_buf.value.decode("utf-8", errors="replace")
 
-            if result != 0:
-                msg = f"hgrtc compilation failed ({result}: {_error_string(lib, result)})\n"
+            if compile_result != 0:
+                msg = f"hgrtc compilation failed ({compile_result}: {_error_string(lib, compile_result)})\n"
                 if log.strip():
                     msg += f"{log}\n"
                 if verbose:
@@ -214,11 +221,20 @@ def compile_ppu(
                 msg += f"Options: {' '.join(final_options)}\n"
                 raise RuntimeError(msg)
 
-            lib.hgrtcGetHGBINSize(program, ctypes.byref(size))
-            hgbin_buf = ctypes.create_string_buffer(max(size.value, 1))
-            lib.hgrtcGetHGBIN(program, hgbin_buf)
-            binary = bytes(hgbin_buf.raw[: size.value])
+            binary_size = ctypes.c_size_t()
+            result = lib.hgrtcGetHGBINSize(program, ctypes.byref(binary_size))
+            _check_result(lib, result, "Failed to get hgrtc binary size")
+            hgbin_buf = ctypes.create_string_buffer(max(binary_size.value, 1))
+            result = lib.hgrtcGetHGBIN(program, hgbin_buf)
+            _check_result(lib, result, "Failed to get hgrtc binary")
+            binary = bytes(hgbin_buf.raw[: binary_size.value])
         finally:
-            lib.hgrtcDestroyProgram(ctypes.byref(program))
+            destroy_result = lib.hgrtcDestroyProgram(ctypes.byref(program))
+            if destroy_result != 0:
+                warnings.warn(
+                    f"Failed to destroy hgrtc program: {_error_string(lib, destroy_result)}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
 
     return binary

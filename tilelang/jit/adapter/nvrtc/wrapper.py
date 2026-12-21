@@ -435,6 +435,9 @@ class TLNVRTCSourceWrapper(TLCUDASourceWrapper):
             call_args = kernel_info["call_args"]
             device_index = kernel_info["device_index"]
 
+            # Tuples, also for a kernel with a single argument.
+            arg_names = "(" + "".join(f"{arg[0]}, " for arg in call_args) + ")"
+            arg_types = "(" + "".join(f"{arg[1]}, " for arg in call_args) + ")"
             smem_str = 0 if dynamic_smem_buf is None else dynamic_smem_buf
 
             # Generate L2 persistent map initialization for this function
@@ -444,20 +447,17 @@ class TLNVRTCSourceWrapper(TLCUDASourceWrapper):
             pdl_sync_code = self.generate_pdl_sync_code(function_name)
 
             # Generate kernel launch code
-            kernel_launch_code += self._render_kernel_launch(
+            kernel_launch_code += KERNEL_LAUNCH_FUNC_PY.format(
                 function_name,
-                (
-                    self._pythonic_expr(grid_info[0]),
-                    self._pythonic_expr(grid_info[1]),
-                    self._pythonic_expr(grid_info[2]),
-                ),
-                (
-                    self._pythonic_expr(block_info[0]),
-                    self._pythonic_expr(block_info[1]),
-                    self._pythonic_expr(block_info[2]),
-                ),
+                self._pythonic_expr(grid_info[0]),
+                self._pythonic_expr(grid_info[1]),
+                self._pythonic_expr(grid_info[2]),
+                self._pythonic_expr(block_info[0]),
+                self._pythonic_expr(block_info[1]),
+                self._pythonic_expr(block_info[2]),
                 smem_str,
-                call_args,
+                arg_names,
+                arg_types,
                 device_index,
                 pdl_sync_code,
             )
@@ -469,39 +469,6 @@ class TLNVRTCSourceWrapper(TLCUDASourceWrapper):
         # Wrap the kernel dispatch logic in an external C function
         host_func = PREDEF_HOST_FUNC_PY.format(repr(list(function_informations.keys())), def_args, kernel_launch_code)
         return host_func
-
-    def _render_kernel_launch(
-        self,
-        function_name: str,
-        grid_strs: tuple[str, str, str],
-        block_strs: tuple[str, str, str],
-        smem_str,
-        call_args: list,
-        device_index,
-        extra_code: str,
-    ) -> str:
-        """Render one kernel launch inside the generated Python dispatcher.
-
-        cuda-python packs kernel arguments from (value, type) pairs. Keep
-        tuple syntax even for a single argument; subclasses with a different
-        driver API override this hook.
-        """
-        arg_names = "(" + "".join(f"{arg[0]}, " for arg in call_args) + ")"
-        arg_types = "(" + "".join(f"{arg[1]}, " for arg in call_args) + ")"
-        return KERNEL_LAUNCH_FUNC_PY.format(
-            function_name,
-            grid_strs[0],
-            grid_strs[1],
-            grid_strs[2],
-            block_strs[0],
-            block_strs[1],
-            block_strs[2],
-            smem_str,
-            arg_names,
-            arg_types,
-            device_index,
-            extra_code,
-        )
 
     def generate_l2_persistent_map(self, function_name: str) -> str:
         """Generate Python code to configure L2 cache persistence for a kernel.

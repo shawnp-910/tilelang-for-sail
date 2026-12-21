@@ -12,7 +12,7 @@ from tilelang.layout import (
     make_half_bank_swizzled_layout,
     make_linear_layout,
 )
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 
 
 def _lower_copy(dtype, shared_shape, fragment_shape, layout, swizzle_fn, threads=32, pass_configs=None, arch=15):

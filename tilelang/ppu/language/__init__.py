@@ -47,6 +47,7 @@ from tilelang.ppu.intrinsics import get_swizzle_layout, make_mma_swizzle_layout 
 from .kernel import Kernel  # noqa: F401
 from .math import clamp_symmetric  # noqa: F401
 from .reduce_op import reduce_absmax, reduce_max, reduce_min  # noqa: F401
+from .atomic import atomic_add, atomic_load, atomic_store  # noqa: F401
 from tilelang.language.math_intrinsics import (  # noqa: F401
     __cos,
     __exp,

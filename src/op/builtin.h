@@ -92,13 +92,6 @@ static constexpr const char *kEnableReducerPlanVerbose =
 // coalescing of every fragment<->global copy, weighted by bytes moved —
 // with register count as the tiebreak.
 static constexpr const char *kLayoutCostModel = "tl.layout_cost_model";
-// PPU: total switch (default true) for the LayoutInference m16n8
-// compatibility retry; see kPpuForceGemmN8 below.
-static constexpr const char *kPpuEnableN8Compat = "tl.ppu_enable_n8_compat";
-// PPU: force gemm warp partitions onto the m16n8 atoms even when N is
-// divisible by 16; set by the LayoutInference retry, or manually to
-// reproduce the fallback path.
-static constexpr const char *kPpuForceGemmN8 = "tl.ppu_force_gemm_n8";
 static constexpr const char *kEnableVectorizePlannerVerbose =
     "tl.enable_vectorize_planner_verbose";
 static constexpr const char *kDisableLoopUnswitching =
@@ -116,7 +109,6 @@ static constexpr const char *kLayoutVisualizationFormats =
     "tl.layout_visualization_formats";
 static constexpr const char *kDeviceCompileFlags = "tl.device_compile_flags";
 static constexpr const char *kCUDACompiler = "tl.cuda_compiler";
-static constexpr const char *kPPUCompiler = "tl.ppu_compiler";
 /*! \brief Emit #line directives in generated C-family source from TIR spans,
  * mapping generated statements back to their Python source lines. The value is
  * a level: 0 = off (default), 1 = one directive per spanned statement, and
@@ -534,6 +526,10 @@ TVM_DLL const Op &atomic_store_elem_op();
 
 /*! \brief Atomic add/load/store scope; defaults to device for other calls. */
 std::string GetAtomicScope(const tirx::CallNode *call);
+
+/*! \brief Reject non-device-scope atomics in backends that only implement
+ * device scope. */
+void EnsureDeviceAtomicScope(const tirx::CallNode *call, const char *backend);
 
 /*!
  * \brief tilelang intrinsic for element-wise atomic bitwise-or.

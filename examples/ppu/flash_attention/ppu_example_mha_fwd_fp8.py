@@ -197,7 +197,7 @@ _PASS_CONFIGS = {
     "tl.disable_aiu_lower": False,
 }
 try:
-    from tilelang.transform import PassConfigKey as _PassConfigKey
+    from tilelang.ppu import PassConfigKey as _PassConfigKey
 
     if hasattr(_PassConfigKey, "TL_DISABLE_LDMAT_SWZL"):
         _PASS_CONFIGS["tl.disable_ldmat_swzl"] = False

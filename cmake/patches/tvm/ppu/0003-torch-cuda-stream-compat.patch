@@ -1,0 +1,30 @@
+diff --git a/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc b/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc
+--- a/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc
++++ b/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc
+@@ -96,6 +96,11 @@
+ int TVMFFIEnvSetStream(int32_t device_type, int32_t device_id, TVMFFIStreamHandle stream,
+                        TVMFFIStreamHandle* out_original_stream) {
+   TVM_FFI_SAFE_CALL_BEGIN();
++#ifdef TILELANG_PPU_KDLCUDA_STREAM_REDIRECT
++  if (device_type == DLDeviceType::kDLCUDA) {
++    device_type = static_cast<int32_t>(DLDeviceType::kDLPPU);
++  }
++#endif
+   tvm::ffi::EnvContext::ThreadLocal()->SetStream(device_type, device_id, stream,
+                                                  out_original_stream);
+   TVM_FFI_SAFE_CALL_END();
+diff --git a/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc b/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc
+--- a/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc
++++ b/3rdparty/tvm-ffi/src/ffi/extra/env_context.cc
+@@ -103,6 +103,11 @@
+ 
+ TVMFFIStreamHandle TVMFFIEnvGetStream(int32_t device_type, int32_t device_id) {
+   TVM_FFI_LOG_EXCEPTION_CALL_BEGIN();
++#ifdef TILELANG_PPU_KDLCUDA_STREAM_REDIRECT
++  if (device_type == DLDeviceType::kDLCUDA) {
++    device_type = static_cast<int32_t>(DLDeviceType::kDLPPU);
++  }
++#endif
+   return tvm::ffi::EnvContext::ThreadLocal()->GetStream(device_type, device_id);
+   TVM_FFI_LOG_EXCEPTION_CALL_END(TVMFFIEnvGetStream);
+ }

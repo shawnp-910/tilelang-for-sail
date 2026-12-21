@@ -102,9 +102,9 @@ struct MemoryAccess {
  */
 struct PtoInverseMapping {
   /*! Lane variable of the enclosing SIMD_VF (analysis placeholder). */
-  Var lane_var = Var();
+  Var lane_var;
   /*! Chunk position variable (per-lane column index). */
-  Var chunk_var = Var();
+  Var chunk_var;
   int64_t lanes = 0;
   /*! Logical extent E of the vectorized dimension (the original loop
    * extent, without padding). */
@@ -130,8 +130,8 @@ struct PtoInverseMapping {
   /*! True when the unit is a 2D nest. */
   bool is_2d = false;
   /*! Original loop vars of the nest (i = outer, j = inner). */
-  Var outer_var = Var();
-  Var inner_var = Var();
+  Var outer_var;
+  Var inner_var;
   /*! Extents of the two iterations (i and j). */
   int64_t outer_extent = 0;
   int64_t inner_extent = 0;

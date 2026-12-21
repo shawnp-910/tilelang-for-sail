@@ -14,8 +14,8 @@ from tilelang.layout import (
     make_half_bank_swizzled_layout,
     make_full_bank_swizzled_layout,
     make_swizzled_layout,
-    make_ppu_swizzled_layout,
 )
+from tilelang.ppu import make_ppu_swizzled_layout
 from tilelang.tools.compile_only import cuda_codegen_available
 
 

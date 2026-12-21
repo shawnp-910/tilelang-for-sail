@@ -125,7 +125,6 @@ test_dir = os.getcwd()
 COLLECT_IGNORE_PATHS = [
     "examples/ppu/linear_attention",
     "testing/python/transform/test_tilelang_transform_im2col_fallback.py",
-    "testing/python/transform/test_tilelang_transform_reorder_aiu_loads.py",
 ]
 
 
@@ -353,6 +352,8 @@ def load_skip():
     platform = os.environ.get("CI_TEST_PLATFORM")
     skip_list_file = f"{platform}_skip.json"
     if not os.path.exists(skip_list_file):
+        if platform:
+            raise FileNotFoundError(f"Required skip list does not exist: {skip_list_file}")
         print(f"skip list file not exists: {skip_list_file}")
         return set()
 
@@ -714,10 +715,7 @@ def merge_junit_xml(
                 with contextlib.suppress(ValueError):
                     total_time += float(ts.get("time", "0.0"))
 
-                # 提取所有 testcase 元素，剔除含 <skipped> 子元素的用例
                 for tc in ts.findall("testcase"):
-                    if tc.find("skipped") is not None:
-                        continue
                     normalized_name = re.sub(r"[^0-9a-zA-Z]+", "_", tc.get("classname")) + "_" + tc.get("name")
                     tc.set("name", normalized_name)
                     all_testcases.append(tc)
@@ -726,9 +724,7 @@ def merge_junit_xml(
             if verbose:
                 print(f"  📋 已合并 {xml_file}: {file_test_count} 个测试用例")
 
-    # 构建最终的 XML 结构
-    # tests 计数减去被剔除的 skipped 用例；skipped 属性归零
-    merged_tests = total_tests - total_skipped
+    merged_tests = total_tests
     final_root = ET.Element("testsuites")
     merged_suite = ET.SubElement(
         final_root,
@@ -737,7 +733,7 @@ def merge_junit_xml(
         tests=str(merged_tests),
         failures=str(total_failures),
         errors=str(total_errors),
-        skipped="0",
+        skipped=str(total_skipped),
         time=f"{total_time:.3f}",
     )
     for tc in all_testcases:
@@ -890,18 +886,21 @@ def dump_fail_list(results: list[TestResult], output_path: str = "fail_list.json
 
 
 def dump_skip_list(results: list[TestResult], output_path: str = "skip_list.json") -> None:
-    """
-    运行期 skip 不需要持久化——写空列表保持文件契约即可。
-
-    参数:
-        results:     所有测试运行结果
-        output_path: 输出文件路径 (默认: skip_list.json)
-    """
+    entries = [
+        {
+            "file_path": result.config.file_path,
+            "test_filter": result.config.test_filter or "",
+            "extra_args": list(result.config.extra_args),
+            "reason": "SKIPPED",
+        }
+        for result in results
+        if result.xml_skipped > 0 or result.returncode == 5
+    ]
     with open(output_path, "w", encoding="utf-8") as f:
-        json.dump([], f, indent=2, ensure_ascii=False)
+        json.dump(entries, f, indent=2, ensure_ascii=False)
 
     print(f"\n{'=' * 70}")
-    print(f"📝 跳过用例列表已保存到: {output_path}（运行期 skip 不写入）")
+    print(f"📝 跳过用例列表已保存到: {output_path}（共 {len(entries)} 个）")
     print(f"{'=' * 70}\n")
 
 
@@ -1042,7 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout",
         type=int,
         default=TEST_TIMEOUT_SECONDS,
-        help="单个用例最长运行时间（秒），超时强制终止并判定为 FAIL (默认: 7200，即 2 小时)",
+        help=f"单个用例最长运行时间（秒），超时强制终止并判定为 FAIL (默认: {TEST_TIMEOUT_SECONDS})",
     )
     parser.add_argument(
         "--maxfail",
@@ -1101,6 +1100,11 @@ def main(argv: list[str] | None = None) -> int:
         d for d in os.listdir("testing/python") if os.path.isdir(os.path.join("testing/python", d)) and d not in TESTING_SKIP_DIRS
     )
     test_dirs += [(f"testing/python/{d}", ".") for d in testing_subdirs]
+    test_dirs += [
+        ("testing/python/test_ci_timeout_reporting.py", "."),
+        ("testing/python/test_ppu_perf_regression.py", "."),
+        ("testing/python/test_version_provider.py", "."),
+    ]
     test_configs: list[TestConfig] = []
     all_collection_errors: list[CollectionError] = []
     for dir_tuple in test_dirs:
@@ -1127,8 +1131,9 @@ def main(argv: list[str] | None = None) -> int:
         # fail_list 单独承载，避免下游消费者把不可执行项当成正常调度目标。
         json.dump([asdict(t) for t in test_configs], f, indent=2)
 
-    if not test_configs:
-        print("⚠️ 没有配置任何测试用例")
+    if not test_configs and not all_collection_errors:
+        print("ERROR: 没有配置任何测试用例")
+        return 1
 
     print(f"📋 共 {len(test_configs)} 个测试用例待运行")
     print(f"📄 输出文件: {args.output}")

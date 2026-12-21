@@ -7,7 +7,7 @@ import torch
 
 import tilelang
 import tilelang.ppu.language as T
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 
 # e2m1 magnitude LUT; bit 3 = sign.
 _FP4_E2M1_MAG = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)

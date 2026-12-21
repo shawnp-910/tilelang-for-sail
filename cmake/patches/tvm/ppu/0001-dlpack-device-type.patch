@@ -1,0 +1,12 @@
+diff --git a/3rdparty/tvm-ffi/3rdparty/dlpack/include/dlpack/dlpack.h b/3rdparty/tvm-ffi/3rdparty/dlpack/include/dlpack/dlpack.h
+--- a/3rdparty/tvm-ffi/3rdparty/dlpack/include/dlpack/dlpack.h
++++ b/3rdparty/tvm-ffi/3rdparty/dlpack/include/dlpack/dlpack.h
+@@ -120,6 +120,8 @@
+   kDLMAIA = 17,
+   /*! \brief AWS Trainium */
+   kDLTrn = 18,
++  /*! \brief T-HEAD PPU device */
++  kDLPPU = 19,
+ } DLDeviceType;
+ 
+ /*!

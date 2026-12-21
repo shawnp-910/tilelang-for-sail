@@ -18,7 +18,7 @@ proves which atom path was taken instead of silently degrading.
 import tilelang
 import tilelang.testing
 import tilelang.language as T
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 
 
 def matmul(M, N, K, block_M, block_N, block_K, num_stages, threads, policy=T.GemmWarpPolicy.Square):

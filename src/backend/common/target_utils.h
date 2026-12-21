@@ -21,6 +21,17 @@ namespace tl {
 
 bool TargetHasAsyncCopy(Target target);
 bool TargetHasNamedBarrier(Target target);
+
+// Expected/actual DLPack device type compatibility, including the Torch alias
+// where PPU tensors surface as kDLCUDA.
+bool DeviceTypeAcceptsActual(int expected_device_type, int actual_device_type);
+// Device type as seen by Torch/DLPack on the host side.
+int TorchVisibleDeviceType(int device_type);
+// Global packed function returning the current device for host-mapped calls.
+const char *CurrentDeviceFuncName(int device_type);
+// Global packed function resolving a host-mapped buffer pointer, or nullptr
+// when the device type does not support host-mapped buffers.
+const char *HostMappedPointerFuncName(int device_type);
 } // namespace tl
 } // namespace tvm
 

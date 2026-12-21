@@ -20,6 +20,14 @@ using namespace tirx;
 namespace ppu {
 
 struct Reduce : backend::ReduceLowerer<Reduce> {
+  static PrimExpr ProjectThreadOwnedStep(const PrimExpr &projected, const Var &,
+                                         const PrimExpr &lower,
+                                         const PrimExpr &extent) {
+    // Keep nested div/mod indices provable without introducing subtraction.
+    PrimExpr upper = lower * extent;
+    return FloorDiv(projected, upper) * upper + FloorMod(projected, lower);
+  }
+
   static bool AllReduceNeedsWorkspace(int reducing_threads, int, Target) {
     return reducing_threads > 32;
   }

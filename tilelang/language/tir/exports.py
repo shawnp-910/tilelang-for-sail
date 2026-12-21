@@ -56,8 +56,8 @@ SHARED_LEGACY_TIR_EXPORTS = frozenset(
 PPU_ONLY_TIR_EXPORTS = frozenset(
     {
         "ppu_aiu_load",
-        "ptx_mma_scaled",
         "tix_ldmatrix_swzl",
+        "tix_mma_scaled",
     }
 )
 

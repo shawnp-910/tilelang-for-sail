@@ -483,10 +483,10 @@ TryRemoveThreadOwnedFactor(const PrimExpr &expr, const IterVar &iter_var,
   return std::make_pair(new_expr, new_iter_var);
 }
 
+template <typename Impl>
 inline void CheckThreadOwnedStepsProjectable(
     const PrimExpr &index_expr, const Var &reduce_var,
-    const std::vector<ThreadReduceStep> &steps, const Target &target,
-    arith::Analyzer *analyzer) {
+    const std::vector<ThreadReduceStep> &steps, arith::Analyzer *analyzer) {
   if (steps.empty()) {
     return;
   }
@@ -500,16 +500,8 @@ inline void CheckThreadOwnedStepsProjectable(
   for (const auto &step : steps) {
     PrimExpr lower = make_const(reduce_var.dtype(), step.lower_factor);
     PrimExpr extent = make_const(reduce_var.dtype(), step.extent);
-    if (TargetIsPPU(target)) {
-      // PPU's nested div/mod indices need a subtraction-free projection.
-      PrimExpr upper = lower * extent;
-      projected_reduce_var = FloorDiv(projected_reduce_var, upper) * upper +
-                             FloorMod(projected_reduce_var, lower);
-    } else {
-      projected_reduce_var =
-          projected_reduce_var -
-          FloorMod(FloorDiv(reduce_var, lower), extent) * lower;
-    }
+    projected_reduce_var = Impl::ProjectThreadOwnedStep(
+        projected_reduce_var, reduce_var, lower, extent);
   }
 
   PrimExpr simplified_index = analyzer->Simplify(index_expr);
@@ -525,18 +517,19 @@ inline void CheckThreadOwnedStepsProjectable(
       << ", projected_reduce_var=" << projected_reduce_var;
 }
 
+template <typename Impl>
 inline std::pair<PrimExpr, IterVar> BuildLocalReduceIterator(
     const PrimExpr &index_expr, const Array<IterVar> &input_iters,
     const Var &reduce_var, const std::vector<ThreadReduceStep> &thread_steps,
-    const Target &target, arith::Analyzer *analyzer) {
+    arith::Analyzer *analyzer) {
   auto [expr, iter_var] =
       CompressIterator(index_expr, input_iters, reduce_var, analyzer);
   arith::Analyzer proof_analyzer;
   for (const auto &iv : input_iters) {
     proof_analyzer.Bind(iv->var, iv->dom, /*allow_override=*/true);
   }
-  CheckThreadOwnedStepsProjectable(index_expr, reduce_var, thread_steps, target,
-                                   &proof_analyzer);
+  CheckThreadOwnedStepsProjectable<Impl>(index_expr, reduce_var, thread_steps,
+                                         &proof_analyzer);
 
   int64_t remaining_thread_owned_factor = ThreadOwnedReduceFactor(thread_steps);
   PrimExpr cur_expr = expr;
@@ -563,11 +556,12 @@ inline std::pair<PrimExpr, IterVar> BuildLocalReduceIterator(
   return {analyzer->Simplify(cur_expr), cur_iter_var};
 }
 
+template <typename Impl>
 inline ReduceOwnershipPlan
 MakeReduceOwnershipPlan(const Array<PrimExpr> &src_indices,
                         const PrimExpr &src_thread,
                         const Array<IterVar> &src_vars, const Var &reduce_var,
-                        const Target &target, arith::Analyzer *analyzer) {
+                        arith::Analyzer *analyzer) {
   // Use src_thread as the single source of truth for thread-owned reduce
   // splits.  These steps are later used verbatim to emit scalar or batched
   // AllReduce, so the local loop must not enumerate the same split again.
@@ -583,8 +577,8 @@ MakeReduceOwnershipPlan(const Array<PrimExpr> &src_indices,
   Array<PrimExpr> local_src_indices;
   Array<IterVar> local_reduce_vars;
   for (const auto &src_index : src_indices) {
-    auto [expr, var] = BuildLocalReduceIterator(src_index, src_vars, reduce_var,
-                                                thread_steps, target, analyzer);
+    auto [expr, var] = BuildLocalReduceIterator<Impl>(
+        src_index, src_vars, reduce_var, thread_steps, analyzer);
     local_src_indices.push_back(expr);
     local_reduce_vars.push_back(var);
   }
@@ -619,6 +613,13 @@ inline PrimExpr MakeUpdate(const ReduceOpNode &op, PrimExpr dst_val,
 } // namespace reduce
 
 template <typename Impl> struct ReduceLowerer {
+  static PrimExpr ProjectThreadOwnedStep(const PrimExpr &projected,
+                                         const Var &reduce_var,
+                                         const PrimExpr &lower,
+                                         const PrimExpr &extent) {
+    return projected - FloorMod(FloorDiv(reduce_var, lower), extent) * lower;
+  }
+
   static void CheckAllReduceWidth(int reducing_threads, int scale,
                                   const char *op_name, Target) {
     reduce::CheckAllReduceWidth(reducing_threads, scale, op_name);
@@ -795,9 +796,8 @@ template <typename Impl> struct ReduceLowerer {
       auto src_thread = src_layout->ForwardThread(
           src_vars.Map([](const auto &iv) { return PrimExpr(iv->var); }), {});
 
-      auto reduce_plan = reduce::MakeReduceOwnershipPlan(
-          src_indices, src_thread, src_vars, src_vars[op.dim]->var,
-          lower_args.target, analyzer);
+      auto reduce_plan = reduce::MakeReduceOwnershipPlan<Impl>(
+          src_indices, src_thread, src_vars, src_vars[op.dim]->var, analyzer);
 
       Array<Stmt> stmts;
 

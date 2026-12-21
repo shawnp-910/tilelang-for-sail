@@ -450,8 +450,7 @@ MakePackedAPI(PrimFunc func,
 
   std::unordered_set<const VarNode *> host_mapped_buffers;
   if (auto indices = func->GetAttr<Array<Integer>>("tl.host_mapped_params")) {
-    ICHECK(target_device_type == kDLCUDA || TargetIsAscend(target) ||
-           target_device_type == DLDeviceType::kDLPPU)
+    ICHECK(HostMappedPointerFuncName(target_device_type) != nullptr)
         << "Host-mapped buffers require a CUDA, Ascend or PPU target";
     for (Integer index : indices.value()) {
       int i = index.IntValue();
@@ -466,12 +465,7 @@ MakePackedAPI(PrimFunc func,
     // it before processing tensors, including signatures with host buffers
     // first or with no device-resident tensor at all. PPU keeps its own
     // device type and reads the HGGC current device.
-    const char *current_device_func = "tl.cuda.current_device";
-    if (target_device_type == kDLExtDev) {
-      current_device_func = "tl.ascend.current_device";
-    } else if (target_device_type == DLDeviceType::kDLPPU) {
-      current_device_func = "tl.ppu.current_device";
-    }
+    const char *current_device_func = CurrentDeviceFuncName(target_device_type);
     binder.Bind(device_id,
                 Call(DataType::Int(32), builtin::tvm_call_packed(),
                      {StringImm(current_device_func)}),
@@ -780,7 +774,7 @@ MakePackedAPI(PrimFunc func,
     // Torch tensors on PPU present as kDLCUDA (same rule as the binder's).
     PrimExpr anchor_device_ok =
         anchor_device_type == IntImm(DataType::Int(32), device_type.IntValue());
-    if (device_type.IntValue() == DLDeviceType::kDLPPU) {
+    if (DeviceTypeAcceptsActual(device_type.IntValue(), kDLCUDA)) {
       anchor_device_ok =
           anchor_device_ok ||
           (anchor_device_type ==
@@ -956,11 +950,8 @@ MakePackedAPI(PrimFunc func,
       set_prototype_field(builtin::kDLTensorDeviceId, device_id);
       // Torch DLPack only sees kDLCUDA on PPU; keep the prototype
       // torch-visible.
-      PrimExpr output_device_type = device_type;
-      if (device_type.IntValue() == DLDeviceType::kDLPPU) {
-        output_device_type =
-            IntImm(DataType::Int(32), static_cast<int>(DLDeviceType::kDLCUDA));
-      }
+      PrimExpr output_device_type = IntImm(
+          DataType::Int(32), TorchVisibleDeviceType(device_type.IntValue()));
       set_prototype_field(builtin::kDLTensorDeviceType, output_device_type);
       PrimExpr prototype = Call(
           DataType::Handle(), builtin::tvm_struct_get(),

@@ -129,6 +129,8 @@ BACKEND = register_backend(
     BackendModule(
         name="cuda",
         target_kinds=("cuda",),
+        supports_grouped_tvm_ffi=True,
+        supports_multi_device_benchmark=True,
         supports_target=codegen.is_plain_cuda_target,
         pipelines={"cuda": pipeline.CUDA_PIPELINE},
         device_codegens={

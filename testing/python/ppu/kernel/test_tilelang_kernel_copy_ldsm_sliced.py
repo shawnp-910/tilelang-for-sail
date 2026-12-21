@@ -22,7 +22,7 @@ import torch
 import tilelang
 import tilelang.language as T
 import tilelang.testing
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 from tilelang.layout import (
     make_gemm_fragment_8x8,
     make_gemm_fragment_8x8_transposed,

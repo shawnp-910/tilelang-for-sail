@@ -1313,8 +1313,7 @@ bool CodeGenTileLangMetal::TryPrintSimdgroupIndexExpr(const CallNode *op,
 
 void CodeGenTileLangMetal::VisitExpr_(const CallNode *op,
                                       std::ostream &os) { // NOLINT(*)
-  ICHECK(tl::GetAtomicScope(op) == "device")
-      << "Non-device-scope atomics are not implemented by the Metal backend";
+  tl::EnsureDeviceAtomicScope(op, "Metal");
   TVM_FFI_ICHECK(!op->op.as<GlobalVarNode>())
       << "CodegenMetal does not support inter-function calls, "
       << "but expression " << ffi::GetRef<Call>(op) << " calls PrimFunc "

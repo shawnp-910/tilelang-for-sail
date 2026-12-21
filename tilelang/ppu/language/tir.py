@@ -13,9 +13,9 @@ __all__ = [
     "ppu_aiu_load",
     "ptx_ldmatrix",
     "ptx_mma",
-    "ptx_mma_scaled",
     "ptx_mma_sp",
     "tix_ldmatrix_swzl",
+    "tix_mma_scaled",
 ]
 
 # Unchanged upstream PTX operators are rebound directly in the PPU dialect.
@@ -249,7 +249,7 @@ def ppu_aiu_load(
 
 
 @_dtype_forward
-def ptx_mma_scaled(
+def tix_mma_scaled(
     dtype,
     shape,
     A_layout,

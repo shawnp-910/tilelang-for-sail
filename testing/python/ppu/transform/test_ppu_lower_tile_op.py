@@ -773,7 +773,7 @@ def test_ppu_multi_axis_swizzled_2d_copy_emits_cp_async():
         64,
         dtype="float16",
         threads=64,
-        layout=lambda S: tilelang.layout.make_ppu_swizzled_layout(S),
+        layout=lambda S: tilelang.ppu.make_ppu_swizzled_layout(S),
     )
     calls = _count_calls(lowered)
     assert calls.get("tl.ptx_cp_async", 0) > 0

@@ -1,6 +1,6 @@
 import tilelang
 import tilelang.ppu.language as T
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 
 
 @tilelang.jit(pass_configs={PassConfigKey.TL_DISABLE_AIU_LOWER: False, PassConfigKey.TL_DISABLE_LDMAT_SWZL: False})

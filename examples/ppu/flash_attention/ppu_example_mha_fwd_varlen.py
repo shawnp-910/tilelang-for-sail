@@ -2,7 +2,7 @@
 import torch
 import tilelang
 import tilelang.ppu.language as T
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 import tilelang.testing
 import argparse
 from tilelang.profiler import do_bench

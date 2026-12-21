@@ -375,5 +375,21 @@ def test_modular_set():
     ck.verify(expr, {x: tvm.arith.IntervalSet(0, 128), y: tvm.arith.IntervalSet(0, 3584)}, (0, 7152))
 
 
+def test_constraint_scope_preserves_parametric_bounds():
+    analyzer = tvm.arith.Analyzer()
+    i = tvm.tirx.Var("i", "int32")
+    m = tvm.tirx.Var("m", "int32")
+    analyzer.bind(i, tvm.ir.Range.from_min_extent(0, m))
+    dom_map = {
+        i: tvm.arith.IntervalSet(0, m - 1),
+        m: tvm.arith.IntervalSet(0, tvm.arith.int_set.pos_inf()),
+    }
+
+    with analyzer.constraint_scope(m > 0):
+        res = analyzer.int_set(i - 1, dom_map)
+        assert analyzer.can_prove_equal(res.min_value, -1)
+        assert analyzer.can_prove_equal(res.max_value, m - 2)
+
+
 if __name__ == "__main__":
     tvm.testing.main()

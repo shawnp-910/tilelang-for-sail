@@ -14,7 +14,9 @@ repos:
       - id: check-symlinks
       - id: destroyed-symlinks
       - id: trailing-whitespace
+        exclude: ^cmake/patches/.*\.patch$
       - id: end-of-file-fixer
+        exclude: ^cmake/patches/.*\.patch$
       - id: check-added-large-files
       - id: check-merge-conflict
         fail_fast: true

@@ -5,7 +5,7 @@ import torch
 import tilelang
 import tilelang.ppu.language as T
 import tilelang.testing
-from tilelang.transform import PassConfigKey
+from tilelang.ppu import PassConfigKey
 from tilelang.layout import (
     make_full_bank_swizzled_layout,
     make_linear_layout,

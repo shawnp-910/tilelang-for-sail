@@ -25,7 +25,7 @@ def _install_fake_lower(monkeypatch, observed_disable):
     def factory():
         def run(mod):
             config = tvm.transform.PassContext.current().config
-            observed_disable.append(bool(config.get(tilelang.PassConfigKey.TL_DISABLE_LDMAT_SWZL, False)))
+            observed_disable.append(bool(config.get(tilelang.ppu.PassConfigKey.TL_DISABLE_LDMAT_SWZL, False)))
             return mod
 
         return run
@@ -116,7 +116,7 @@ def test_swzl_cost_model_can_be_disabled(monkeypatch):
         "extract",
         lambda _func: pytest.fail("disabled cost model must not inspect the function"),
     )
-    config = {tilelang.PassConfigKey.TL_DISABLE_LDMAT_SWZL_COST_MODEL: True}
+    config = {tilelang.ppu.PassConfigKey.TL_DISABLE_LDMAT_SWZL_COST_MODEL: True}
 
     with tvm.transform.PassContext(config=config):
         ppu_pipeline._lower_tile_op_with_swzl_cost_model(_module())
@@ -145,7 +145,7 @@ def test_swzl_cost_model_makes_one_function_wide_decision(monkeypatch, choice, e
     monkeypatch.setattr(swzl_cost, "decide", decide)
     with tvm.transform.PassContext():
         result = ppu_pipeline._lower_tile_op_with_swzl_cost_model(_module())
-        assert not tvm.transform.PassContext.current().config.get(tilelang.PassConfigKey.TL_DISABLE_LDMAT_SWZL, False)
+        assert not tvm.transform.PassContext.current().config.get(tilelang.ppu.PassConfigKey.TL_DISABLE_LDMAT_SWZL, False)
 
     assert len(result.functions) == 1
     assert calls == {"extract": 1, "decide": 1}
@@ -161,7 +161,7 @@ def test_explicit_swzl_disable_precedes_cost_model(monkeypatch):
         lambda _func: pytest.fail("explicit disable must bypass the cost model"),
     )
     config = {
-        tilelang.PassConfigKey.TL_DISABLE_LDMAT_SWZL: True,
+        tilelang.ppu.PassConfigKey.TL_DISABLE_LDMAT_SWZL: True,
     }
 
     with tvm.transform.PassContext(config=config):
@@ -176,14 +176,14 @@ def test_explicit_false_allows_nested_ordinary_without_mutating_outer_context(mo
     monkeypatch.setattr(swzl_cost, "extract", lambda _func: {"supported": True})
     monkeypatch.setattr(swzl_cost, "decide", lambda _record: {"choice": "ordinary"})
     config = {
-        tilelang.PassConfigKey.TL_DISABLE_LDMAT_SWZL: False,
+        tilelang.ppu.PassConfigKey.TL_DISABLE_LDMAT_SWZL: False,
     }
 
     with tvm.transform.PassContext(config=config):
         ppu_pipeline._lower_tile_op_with_swzl_cost_model(_module())
         outer_config = tvm.transform.PassContext.current().config
-        assert tilelang.PassConfigKey.TL_DISABLE_LDMAT_SWZL in outer_config
-        assert not bool(outer_config[tilelang.PassConfigKey.TL_DISABLE_LDMAT_SWZL])
+        assert tilelang.ppu.PassConfigKey.TL_DISABLE_LDMAT_SWZL in outer_config
+        assert not bool(outer_config[tilelang.ppu.PassConfigKey.TL_DISABLE_LDMAT_SWZL])
 
     assert observed_disable == [True]
 
