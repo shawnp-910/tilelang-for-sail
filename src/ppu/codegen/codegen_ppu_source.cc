@@ -1,6 +1,7 @@
 #include "codegen_ppu.h"
 #include "codegen_ppu_utils.h"
 #include "config.h"
+#include "ppu/op/builtin.h"
 #include "support/check.h"
 #include "transform/common/attr.h"
 
@@ -14,6 +15,14 @@ namespace codegen {
 using ppu::CodeGenTileLangPPU;
 
 ffi::Module BuildTileLangPPUWithoutCompile(IRModule mod, Target target) {
+  auto ctx = tvm::transform::PassContext::Current();
+  if (ctx->config.count(tl::kPpuD2DDispatchPingPong) ||
+      ctx->config.count(tl::kPpuOneBatchPerCE) ||
+      ctx->config.count(tl::kPpuTbPerCu)) {
+    TVM_FFI_THROW(ValueError)
+        << "PPU dispatch options require device compilation with "
+           "execution_backend='tvm_ffi'";
+  }
   bool output_ssa = false;
   CodeGenTileLangPPU cg;
   cg.Init(output_ssa);

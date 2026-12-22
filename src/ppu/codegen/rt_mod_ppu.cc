@@ -3,6 +3,8 @@
 #include "codegen_ppu.h"
 #include "codegen_ppu_utils.h"
 #include "config.h"
+#include "ppu/op/builtin.h"
+#include "ppu/target_utils.h"
 #include "runtime/pack_args.h"
 #include "runtime/thread_storage_scope.h"
 #include "support/bytes_io.h"
@@ -20,10 +22,13 @@
 #include <hggc_runtime_api.h>
 
 #include <array>
+#include <cstdint>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace tvm {
 namespace codegen {
@@ -60,6 +65,108 @@ namespace {
 
 static constexpr const int kMaxNumPPUs = 32;
 
+struct DispatchConfig {
+  static constexpr uint8_t kVersion = 1;
+  uint8_t ping_pong;
+  uint8_t one_batch;
+  uint8_t tb_per_cu;
+
+  static bool ValidBlockCount(int64_t count) {
+    return count >= 1 && count <= 8;
+  }
+
+  static std::optional<DispatchConfig> FromPassContext(const Target &target) {
+    auto ctx = tvm::transform::PassContext::Current();
+    auto read = [&](const char *key,
+                    bool expect_bool) -> std::optional<int64_t> {
+      auto value = ctx->GetConfig<PrimExpr>(key);
+      if (!value.has_value())
+        return std::nullopt;
+      const auto *imm = value.value().as<IntImmNode>();
+      if (!imm || !(expect_bool ? imm->dtype.is_bool() : imm->dtype.is_int())) {
+        TVM_FFI_THROW(TypeError)
+            << key << " must be " << (expect_bool ? "a bool" : "an int");
+      }
+      return imm->value;
+    };
+    auto ping = read(tl::kPpuD2DDispatchPingPong, true);
+    auto batch = read(tl::kPpuOneBatchPerCE, true);
+    auto tb = read(tl::kPpuTbPerCu, false);
+    if (!ping.has_value() && !batch.has_value() && !tb.has_value()) {
+      return std::nullopt;
+    }
+    bool ping_enabled = ping.value_or(false);
+    bool one_batch = batch.value_or(true);
+    int64_t count = tb.value_or(1);
+    if (!ValidBlockCount(count)) {
+      TVM_FFI_THROW(ValueError) << tl::kPpuTbPerCu << " must be in [1, 8]";
+    }
+    if (ping_enabled && (!target->GetAttr<ffi::String>("arch").has_value() ||
+                         tl::GetPPUArchInt(target) != 15)) {
+      TVM_FFI_THROW(ValueError)
+          << tl::kPpuD2DDispatchPingPong << " requires PPU 1.5";
+    }
+    return DispatchConfig{ping_enabled, one_batch, static_cast<uint8_t>(count)};
+  }
+
+  void Save(support::BytesOutStream &stream) const {
+    stream.Write(kVersion);
+    stream.Write(ping_pong);
+    stream.Write(one_batch);
+    stream.Write(tb_per_cu);
+  }
+
+  static std::optional<DispatchConfig> Load(support::BytesInStream &stream) {
+    uint8_t version;
+    if (!stream.Read(&version)) {
+      return std::nullopt;
+    }
+    TVM_FFI_ICHECK_EQ(version, kVersion) << "Unsupported PPU dispatch version";
+    DispatchConfig config;
+    uint8_t extra;
+    TVM_FFI_ICHECK(stream.Read(&config.ping_pong) &&
+                   stream.Read(&config.one_batch) &&
+                   stream.Read(&config.tb_per_cu) && !stream.Read(&extra) &&
+                   config.ping_pong <= 1 && config.one_batch <= 1 &&
+                   ValidBlockCount(config.tb_per_cu))
+        << "Invalid PPU dispatch configuration in serialized module";
+    return config;
+  }
+
+  void Apply(HGfunction func, HGdevice device) const {
+    int major = 0, minor = 0;
+    HGGC_DRIVER_CALL(hgDeviceGetAttribute(
+        &major, HG_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device));
+    HGGC_DRIVER_CALL(hgDeviceGetAttribute(
+        &minor, HG_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device));
+
+    // Cached modules bypass the target check in FromPassContext.
+    const int arch = tl::GetPPUArchFromComputeCapability(major, minor);
+    if (arch != 10 && arch != 15) {
+      TVM_FFI_THROW(RuntimeError)
+          << "Unsupported PPU dispatch layout for compute capability " << major
+          << "." << minor;
+    }
+    if (ping_pong && arch != 15) {
+      TVM_FFI_THROW(RuntimeError)
+          << tl::kPpuD2DDispatchPingPong << " requires PPU 1.5";
+    }
+
+    // Bits 2 and 7:4 are common to both layouts. Only PPU 1.0 encodes the
+    // unit Y step in this word. The SDK's hgDispatchStrategy reserves bit
+    // 25; the PPU 1.5 driver interprets it as cross-die ping-pong.
+    constexpr int kOneBatchPerCE = 1 << 2;
+    constexpr int kTbPerCuShift = 4;
+    constexpr int kUnitYStep = 1 << 8;
+    constexpr int kD2DPingPong = 1 << 25;
+    const int strategy =
+        (one_batch ? kOneBatchPerCE : 0) | (tb_per_cu << kTbPerCuShift) |
+        (arch == 10 ? kUnitYStep : 0) | (ping_pong ? kD2DPingPong : 0);
+    HGGC_DRIVER_CALL(hgFuncSetAttribute(
+        func, HG_FUNC_ATTRIBUTE_DISPATCH_STRATEGY, strategy));
+  }
+};
+
 inline void EnsureCurrentPPUContext(int device_id) {
   ICHECK_GE(device_id, 0) << "Invalid device_id: " << device_id;
   ICHECK_LT(device_id, kMaxNumPPUs)
@@ -76,13 +183,24 @@ inline void EnsureCurrentPPUContext(int device_id) {
   HGGC_DRIVER_CALL(hgCtxSetCurrent(primary_ctxs[device_id]));
 }
 
+struct KernelHandle {
+  std::once_flag initialized;
+  HGfunction function{nullptr};
+};
+using KernelHandles = std::array<KernelHandle, kMaxNumPPUs>;
+
 class PPUModuleNode : public ffi::ModuleObj {
 public:
   PPUModuleNode(ffi::Bytes code, ffi::String fmt,
                 ffi::Map<ffi::String, runtime::FunctionInfo> fmap,
-                ffi::Map<ffi::String, ffi::String> source)
-      : code_(code), fmt_(fmt), fmap_(fmap), source_(source) {
+                ffi::Map<ffi::String, ffi::String> source,
+                std::optional<DispatchConfig> dispatch)
+      : code_(code), fmt_(fmt), fmap_(fmap), source_(source),
+        dispatch_(dispatch) {
     std::fill(module_.begin(), module_.end(), nullptr);
+    for (const auto &entry : fmap_) {
+      handles_.try_emplace(entry.first);
+    }
   }
 
   ~PPUModuleNode() {
@@ -112,6 +230,10 @@ public:
     stream.Write(fmt_);
     stream.Write(fmap_);
     stream.Write(code_);
+    // The optional dispatch record follows the device binary.
+    if (dispatch_) {
+      dispatch_->Save(stream);
+    }
     return ffi::Bytes(std::move(buffer));
   }
 
@@ -149,6 +271,9 @@ public:
       TVM_FFI_THROW(InternalError) << "hgModuleGetFunction " << func_name
                                    << " failed with error: " << msg;
     }
+    if (dispatch_) {
+      dispatch_->Apply(func, device_id);
+    }
     return func;
   }
 
@@ -157,6 +282,9 @@ private:
   ffi::String fmt_;
   ffi::Map<ffi::String, runtime::FunctionInfo> fmap_;
   ffi::Map<ffi::String, ffi::String> source_;
+  std::optional<DispatchConfig> dispatch_;
+  // All wrappers for the same kernel share the configured device handles.
+  std::unordered_map<std::string, KernelHandles> handles_;
   std::array<HGmodule, kMaxNumPPUs> module_;
   std::mutex mutex_;
 };
@@ -167,12 +295,13 @@ private:
 class PPUWrappedFunc {
 public:
   void Init(PPUModuleNode *m, ffi::ObjectPtr<ffi::Object> sptr,
-            const std::string &func_name, size_t num_void_args,
+            KernelHandles &handles, const std::string &func_name,
+            size_t num_void_args,
             const ffi::Array<ffi::String> &launch_param_tags) {
     m_ = m;
     sptr_ = sptr;
     func_name_ = func_name;
-    std::fill(fcache_.begin(), fcache_.end(), nullptr);
+    handles_ = &handles;
     std::fill(dyn_smem_initialized_.begin(), dyn_smem_initialized_.end(),
               false);
     std::fill(cluster_attr_initialized_.begin(),
@@ -195,16 +324,18 @@ public:
     EnsureCurrentPPUContext(device_id);
     runtime::ThreadWorkLoad wl = launch_param_config_.Extract(args);
 
-    if (fcache_[device_id] == nullptr) {
-      fcache_[device_id] = m_->GetFunc(device_id, func_name_);
-    }
+    auto &handle = (*handles_)[device_id];
+    std::call_once(handle.initialized, [&] {
+      handle.function = m_->GetFunc(device_id, func_name_);
+    });
+    HGfunction function = handle.function;
 
     bool need_dyn_attr = use_dyn_shared_memory_ || (wl.dyn_shmem_size > 0);
     if (need_dyn_attr) {
       if (!dyn_smem_initialized_[device_id] ||
           dyn_smem_last_[device_id] != wl.dyn_shmem_size) {
         HGresult attr_set = hgFuncSetAttribute(
-            fcache_[device_id], HG_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+            function, HG_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
             static_cast<int>(wl.dyn_shmem_size));
         if (attr_set != HGGC_SUCCESS) {
           TVM_FFI_THROW(InternalError)
@@ -252,8 +383,7 @@ public:
 
       if (!cluster_attr_initialized_[device_id]) {
         HGresult attr_result = hgFuncSetAttribute(
-            fcache_[device_id],
-            HG_FUNC_ATTRIBUTE_NON_PORTABLE_CLUSTER_SIZE_ALLOWED, 1);
+            function, HG_FUNC_ATTRIBUTE_NON_PORTABLE_CLUSTER_SIZE_ALLOWED, 1);
         if (attr_result != HGGC_SUCCESS) {
           const char *msg;
           hgGetErrorName(attr_result, &msg);
@@ -263,8 +393,7 @@ public:
         cluster_attr_initialized_[device_id] = true;
       }
 
-      result =
-          hgLaunchKernelEx(&config, fcache_[device_id], void_args, nullptr);
+      result = hgLaunchKernelEx(&config, function, void_args, nullptr);
     } else if (launch_param_config_.use_programtic_dependent_launch()) {
       HGlaunchConfig config{};
       HGlaunchAttribute attribute[1]{};
@@ -282,18 +411,17 @@ public:
       config.blockDimZ = wl.block_dim(2);
       config.sharedMemBytes = wl.dyn_shmem_size;
 
-      result =
-          hgLaunchKernelEx(&config, fcache_[device_id], void_args, nullptr);
+      result = hgLaunchKernelEx(&config, function, void_args, nullptr);
     } else if (launch_param_config_.use_cooperative_launch()) {
       result = hgLaunchCooperativeKernel(
-          fcache_[device_id], wl.grid_dim(0), wl.grid_dim(1), wl.grid_dim(2),
+          function, wl.grid_dim(0), wl.grid_dim(1), wl.grid_dim(2),
           wl.block_dim(0), wl.block_dim(1), wl.block_dim(2), wl.dyn_shmem_size,
           strm, void_args);
     } else {
-      result = hgLaunchKernel(fcache_[device_id], wl.grid_dim(0),
-                              wl.grid_dim(1), wl.grid_dim(2), wl.block_dim(0),
-                              wl.block_dim(1), wl.block_dim(2),
-                              wl.dyn_shmem_size, strm, void_args, nullptr);
+      result = hgLaunchKernel(function, wl.grid_dim(0), wl.grid_dim(1),
+                              wl.grid_dim(2), wl.block_dim(0), wl.block_dim(1),
+                              wl.block_dim(2), wl.dyn_shmem_size, strm,
+                              void_args, nullptr);
     }
 
     if (result != HGGC_SUCCESS && result != HGGC_ERROR_DEINITIALIZED) {
@@ -334,7 +462,7 @@ private:
   PPUModuleNode *m_;
   ffi::ObjectPtr<ffi::Object> sptr_;
   std::string func_name_;
-  mutable std::array<HGfunction, kMaxNumPPUs> fcache_;
+  KernelHandles *handles_;
   runtime::LaunchParamConfig launch_param_config_;
   bool use_dyn_shared_memory_{false};
   mutable std::array<size_t, kMaxNumPPUs> dyn_smem_last_;
@@ -357,7 +485,7 @@ PPUModuleNode::GetFunction(const ffi::String &name) {
     return ffi::Function();
   runtime::FunctionInfo info = opt_info.value();
   PPUWrappedFunc f;
-  f.Init(this, sptr_to_self, name, info->arg_types.size(),
+  f.Init(this, sptr_to_self, handles_.at(name), name, info->arg_types.size(),
          info->launch_param_tags);
   return runtime::PackFuncVoidAddr(f, info->arg_types, info->arg_extra_tags);
 }
@@ -368,12 +496,13 @@ PPUModuleNode::GetFunction(const ffi::String &name) {
 static ffi::Module
 PPUModuleCreateImpl(ffi::Bytes code, ffi::String fmt,
                     ffi::Map<ffi::String, runtime::FunctionInfo> fmap,
-                    ffi::Map<ffi::String, ffi::String> source) {
-  auto n = ffi::make_object<PPUModuleNode>(code, fmt, fmap, source);
+                    ffi::Map<ffi::String, ffi::String> source,
+                    std::optional<DispatchConfig> dispatch = std::nullopt) {
+  auto n = ffi::make_object<PPUModuleNode>(code, fmt, fmap, source, dispatch);
   return ffi::Module(n);
 }
 
-// Public factory used by BuildTileLangPPU
+// Public factory for modules without a dispatch override.
 ffi::Module PPUModuleCreate(ffi::Bytes code, ffi::String fmt,
                             ffi::Map<ffi::String, runtime::FunctionInfo> fmap,
                             ffi::Map<ffi::String, ffi::String> source) {
@@ -387,11 +516,12 @@ static ffi::Module PPUModuleLoadFromBytes(const ffi::Bytes &bytes) {
   ffi::String fmt;
   ffi::Map<ffi::String, runtime::FunctionInfo> fmap;
   ffi::Bytes code;
-  stream.Read(&fmt);
+  TVM_FFI_ICHECK(stream.Read(&fmt));
   TVM_FFI_ICHECK(stream.Read(&fmap));
-  stream.Read(&code);
+  TVM_FFI_ICHECK(stream.Read(&code));
+  auto dispatch = DispatchConfig::Load(stream);
   return PPUModuleCreateImpl(std::move(code), std::move(fmt), std::move(fmap),
-                             ffi::Map<ffi::String, ffi::String>());
+                             ffi::Map<ffi::String, ffi::String>(), dispatch);
 }
 
 // ---------------------------------------------------------------------------
@@ -452,6 +582,7 @@ static Map<String, runtime::FunctionInfo> ExtractFuncInfo(const IRModule &mod) {
 // BuildTileLangPPU — compile + create PPU module
 // ---------------------------------------------------------------------------
 Module BuildTileLangPPU(IRModule mod, Target target) {
+  auto dispatch = DispatchConfig::FromPassContext(target);
   bool output_ssa = false;
   CodeGenTileLangPPU cg;
   cg.Init(output_ssa);
@@ -491,8 +622,8 @@ Module BuildTileLangPPU(IRModule mod, Target target) {
   Map<String, String> source_map;
   source_map.Set("ppu", code);
 
-  return PPUModuleCreate(Bytes(binary.data(), binary.size()), String(fmt),
-                         ExtractFuncInfo(mod), source_map);
+  return PPUModuleCreateImpl(Bytes(binary.data(), binary.size()), String(fmt),
+                             ExtractFuncInfo(mod), source_map, dispatch);
 }
 
 // ---------------------------------------------------------------------------

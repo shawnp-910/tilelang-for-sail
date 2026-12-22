@@ -23,6 +23,10 @@ static constexpr const char *kPpuEnableN8Compat = "tl.ppu_enable_n8_compat";
 // path.
 static constexpr const char *kPpuForceGemmN8 = "tl.ppu_force_gemm_n8";
 static constexpr const char *kPPUCompiler = "tl.ppu_compiler";
+static constexpr const char *kPpuD2DDispatchPingPong =
+    "tl.ppu.d2d_dispatch_pingpong";
+static constexpr const char *kPpuOneBatchPerCE = "tl.ppu.one_batch_per_ce";
+static constexpr const char *kPpuTbPerCu = "tl.ppu.tb_per_cu";
 
 TVM_DLL const Op &tix_ldmatrix_b8();
 TVM_DLL const Op &tix_ldmatrix_swzl();

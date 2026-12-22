@@ -12,6 +12,21 @@ class PassConfigKey(str, Enum):
     standard library headers (targets/x86_64-linux/include/hggc/std).
     """
 
+    TL_PPU_D2D_DISPATCH_PINGPONG = "tl.ppu.d2d_dispatch_pingpong"
+    """Alternate CTA dispatch between dies on PPU 1.5 (bool, default False).
+
+    On PPU 1.0 and 1.5, the tvm_ffi backend applies explicit dispatch
+    settings once per device function before its first launch. Setting any
+    option uses the defaults below for omitted fields. Omit all three to
+    preserve the driver's strategy.
+    """
+
+    TL_PPU_ONE_BATCH_PER_CE = "tl.ppu.one_batch_per_ce"
+    """Dispatch one batch per CE (bool, default True, PPU tvm_ffi only)."""
+
+    TL_PPU_TB_PER_CU = "tl.ppu.tb_per_cu"
+    """Thread blocks per CU (int, 1–8, default 1, PPU tvm_ffi only)."""
+
     TL_DISABLE_AIU_LOWER = "tl.disable_aiu_lower"
     """Disable PPU AIU global->swizzled-shared bulk copy lowering. Default: True"""
 

@@ -31,6 +31,14 @@ int GetPPUArchInt(Target target) {
   return std::stoi(suffix);
 }
 
+int GetPPUArchFromComputeCapability(int major, int minor) {
+  if (major == 8 && minor == 0)
+    return 10;
+  if (major == 8 && minor == 9)
+    return 15;
+  return 0;
+}
+
 bool TargetIsPPU(Target target) {
   return target->GetTargetDeviceType() == kDLPPU;
 }

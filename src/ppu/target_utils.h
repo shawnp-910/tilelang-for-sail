@@ -14,6 +14,8 @@ namespace tl {
 
 bool TargetIsPPU(Target target);
 int GetPPUArchInt(Target target);
+// Return the PPU architecture number, or zero for an unknown capability.
+int GetPPUArchFromComputeCapability(int major, int minor);
 bool TargetPPUHasNamedBarrier(Target target);
 
 int TargetPPUGetWarpSize(Target target);
