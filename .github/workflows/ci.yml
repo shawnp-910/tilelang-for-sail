@@ -1234,13 +1234,13 @@ jobs:
             fi
 
             # ---- Build tilelang wheel ----
-            pip install wheel build setuptools cython packaging 'setuptools==68.1.2'
+            pip install -i https://mirrors.aliyun.com/pypi/simple/ wheel build setuptools cython packaging 'setuptools==68.1.2'
             NO_VERSION_LABEL=OFF NO_GIT_VERSION=1 python -m build --wheel -C cmake.define.USE_PPU=ON || { echo "[FATAL] tilelang wheel build failed"; exit 1; }
 
             # ---- Install PPU-specific dependencies ----
-            pip install pytest==9.0.0 pyyaml==6.0.3 junit-xml
-            pip install einops==0.8.1 ninja==1.13.0 mkl==2021.4.0 cuda-bindings==13.0
-            pip install 'z3-solver>=4.13.0,<4.15.5' tabulate
+            pip install -i https://mirrors.aliyun.com/pypi/simple/ pytest==9.0.0 pyyaml==6.0.3 junit-xml
+            pip install -i https://mirrors.aliyun.com/pypi/simple/ einops==0.8.1 ninja==1.13.0 mkl==2021.4.0 cuda-bindings==13.0
+            pip install -i https://mirrors.aliyun.com/pypi/simple/ 'z3-solver>=4.13.0,<4.15.5' tabulate
             yes | pip uninstall nvidia-cuda-nvrtc 2>/dev/null || true
             # Use the image-preinstalled torch/triton (hggcrt3 variant, compatible with PPU SDK libacblas).
             cd /workspace/source
