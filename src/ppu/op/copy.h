@@ -6,7 +6,7 @@
 #ifndef TVM_TL_BACKEND_PPU_OP_COPY_H_
 #define TVM_TL_BACKEND_PPU_OP_COPY_H_
 
-#include "op/copy.h"
+#include "../../op/copy.h"
 #include "ppu/op/builtin.h"
 #include "support/check.h"
 

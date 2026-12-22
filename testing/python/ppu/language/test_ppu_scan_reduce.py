@@ -108,3 +108,38 @@ def test_ppu_f32x2_binary_ops_runtime(operation):
     else:
         expected = src * other + src
     torch.testing.assert_close(dst, expected, atol=1e-5, rtol=1e-5)
+
+
+@tilelang.testing.requires_ppu
+@pytest.mark.parametrize("op", ["cumsum", "cummax"])
+@pytest.mark.parametrize("dim,reverse", [(0, False), (1, False), (1, True), (0, True)])
+def test_ppu_scan_smem_to_fragment(op, dim, reverse):
+    """Regression for shared-to-fragment scan routing on PPU (upstream #3392)."""
+    M, N, block_M, block_N = 128, 128, 64, 64
+
+    @T.prim_func
+    def kernel(A: T.Tensor((M, N), "float32"), B: T.Tensor((M, N), "float32")):
+        with T.Kernel(T.ceildiv(N, block_N), T.ceildiv(M, block_M), threads=256) as (bx, by):
+            A_shared = T.alloc_shared((block_M, block_N), "float32")
+            B_frag = T.alloc_fragment((block_M, block_N), "float32")
+            T.copy(A[by * block_M, bx * block_N], A_shared)
+            scan = T.cumsum if op == "cumsum" else T.cummax
+            scan(src=A_shared, dst=B_frag, dim=dim, reverse=reverse)
+            T.copy(B_frag, B[by * block_M, bx * block_N])
+
+    compiled = tilelang.compile(kernel, out_idx=-1, target="ppu")
+    A = torch.randn(M, N, dtype=torch.float32, device="cuda")
+    out = compiled(A)
+    torch.cuda.synchronize()
+
+    ref = torch.empty_like(A)
+    for i in range(M // block_M):
+        for j in range(N // block_N):
+            chunk = A[i * block_M : (i + 1) * block_M, j * block_N : (j + 1) * block_N]
+            if op == "cumsum":
+                chunk_res = chunk.flip(dims=[dim]).cumsum(dim=dim).flip(dims=[dim]) if reverse else chunk.cumsum(dim=dim)
+            else:
+                chunk_res = chunk.flip(dims=[dim]).cummax(dim=dim).values.flip(dims=[dim]) if reverse else chunk.cummax(dim=dim).values
+            ref[i * block_M : (i + 1) * block_M, j * block_N : (j + 1) * block_N] = chunk_res
+
+    torch.testing.assert_close(out, ref, atol=1e-3, rtol=1e-3)
