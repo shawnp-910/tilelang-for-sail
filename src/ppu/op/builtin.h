@@ -16,6 +16,7 @@ static constexpr const char *kDisableLdmatSwzl = "tl.disable_ldmat_swzl";
 static constexpr const char *kDisableLdmatSwzlCostModel =
     "tl.disable_ldmat_swzl_cost_model";
 
+TVM_DLL const Op &fence_sys();
 TVM_DLL const Op &tix_ldmatrix_b8();
 TVM_DLL const Op &tix_ldmatrix_swzl();
 TVM_DLL const Op &ppu_to_uniform_b32();

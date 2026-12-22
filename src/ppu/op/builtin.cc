@@ -23,6 +23,9 @@ TVM_REGISTER_PASS_CONFIG_OPTION(kDisableLdmatSwzlCostModel, Bool);
 // CUDA backend, the op survives lowering and is emitted by the PPU codegen's
 // NaN-propagating tl::clamp / tl::clamp2 branch.
 
+TIR_DEFINE_TL_BUILTIN(fence_sys).set_num_inputs(0).set_attr<TCallEffectKind>(
+    "TCallEffectKind", Integer(CallEffectKind::kOpaque));
+
 TIR_DEFINE_TL_BUILTIN(ppu_aiu_load)
     .set_num_inputs(-1)
     .set_attr<TCallEffectKind>("TCallEffectKind",

@@ -22,6 +22,17 @@ from tilelang.contrib.hgcc import (
 )
 
 
+def _verify_peer_access(mod: IRModule) -> None:
+    # An unhandled PE annotation would silently access the local allocation.
+    def check(node):
+        if isinstance(node, tirx.Call) and node.annotations and ("src_pe" in node.annotations or "dst_pe" in node.annotations):
+            raise ValueError("Remote copy requires explicit PPU peer pointers. Use tilescale.ppu.language.copy with peer_pointers.")
+
+    for func in mod.functions.values():
+        if isinstance(func, PrimFunc):
+            post_order_visit(func.body, check)
+
+
 def _module_has_shared_barrier(mod: IRModule) -> bool:
     """Whether any function allocates a shared.barrier / shared.cluster_barrier
     buffer (i.e. uses ``T.alloc_barrier``).
@@ -105,6 +116,7 @@ def _AlignAIUSharedMemory(func, mod, ctx):
 
 
 def PPUPassPipelineBodyPrologue(mod: IRModule, target: Target) -> IRModule:
+    _verify_peer_access(mod)
     mod = tirx.transform.BindTarget(target)(mod)
     mod = tilelang.transform.MaterializeKernelLaunch(lower_thread_binding=True, default_threads=128)(mod)
     if should_force_let_inline():

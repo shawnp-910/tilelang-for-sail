@@ -100,9 +100,14 @@ def compile(
     verbose: bool | None = None,
     pass_configs: dict[str, Any] | None = None,
     compile_flags: list[str] | str | None = None,
+    compile_once: bool = False,
+    compile_group: Any | None = None,
 ) -> JITKernel[_KP, _T]:
     """
     Compile the given TileLang PrimFunc with TVM and build a JITKernel.
+
+    With compile_once, all compile_group members must enter cold compilation
+    together and share the disk cache on each host. Warm launches are local.
 
     Parameters
     ----------
@@ -161,6 +166,22 @@ def compile(
                 func_cf.extend(compile_flags)
         compile_flags = func_cf
 
+    if compile_once:
+        from tilescale.ppu.jit import compile_once as coordinated_compile
+
+        return coordinated_compile(
+            lambda: cached(
+                func=func,
+                out_idx=out_idx,
+                execution_backend=execution_backend,
+                target=target,
+                target_host=target_host,
+                verbose=verbose,
+                pass_configs=pass_configs,
+                compile_flags=compile_flags,
+            ),
+            compile_group,
+        )
     return cached(
         func=func,
         out_idx=out_idx,
@@ -353,6 +374,8 @@ class JITImpl(Generic[_P, _KP, _T, _Ret]):
     mode: Literal["auto", "lazy", "eager"]
     # place func at the last element for better __repr__
     func: JITFunc[_KP, _T]
+    compile_once: bool = False
+    compile_group: Any | None = None
 
     def __post_init__(self):
         if self.debug_root_path is not None and not path.isabs(self.debug_root_path):
@@ -474,6 +497,8 @@ class JITImpl(Generic[_P, _KP, _T, _Ret]):
             verbose=self.verbose,
             pass_configs=self.pass_configs,
             compile_flags=self.compile_flags,
+            compile_once=self.compile_once,
+            compile_group=self.compile_group,
         )
 
         if self.debug_root_path:
@@ -582,6 +607,8 @@ def jit(
     pass_configs: dict[str, Any] | None = None,
     debug_root_path: str | None = None,
     compile_flags: list[str] | str | None = None,
+    compile_once: bool = False,
+    compile_group: Any | None = None,
 ) -> Callable[[Callable[_KP, _T]], JITImpl[_KP, _KP, _T, _T]]: ...
 
 
@@ -596,6 +623,8 @@ def jit(
     pass_configs: dict[str, Any] | None = None,
     debug_root_path: str | None = None,
     compile_flags: list[str] | str | None = None,
+    compile_once: bool = False,
+    compile_group: Any | None = None,
 ) -> Callable[[Callable[_P, _T]], JITImpl[_KP, _KP, _T, _T]]:
     """
     JIT compiler decorator for TileLang functions.
@@ -633,6 +662,8 @@ def jit(
         pass_configs=pass_configs,
         debug_root_path=debug_root_path,
         compile_flags=compile_flags,
+        compile_once=compile_once,
+        compile_group=compile_group,
     )
 
     def decorator(func: Callable[_P, _T]):

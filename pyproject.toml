@@ -93,6 +93,7 @@ requires = [
 build-backend = "scikit_build_core.build"
 
 [tool.scikit-build]
+wheel.license-files = ["LICENSE", "LICENSES/*.txt", "THIRDPARTYNOTICES.txt"]
 wheel.py-api = "cp39"
 cmake.version = ">=3.26.1"
 build-dir = "build"
@@ -155,6 +156,7 @@ exclude = [
 
 [tool.scikit-build.wheel.packages]
 tilelang = "tilelang"
+tilescale = "tilescale"
 "tilelang/src" = "src"
 # NOTE: The mapping below places the contents of '3rdparty' inside 'tilelang/3rdparty' in the wheel.
 # This is necessary to find TVM shared libraries at runtime.

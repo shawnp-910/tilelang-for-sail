@@ -2693,6 +2693,9 @@ void CodeGenTileLangPPU::VisitExpr_(const CallNode *op, std::ostream &os) {
        << this->PrintExpr(op->args[1]) << ")";
   } else if (op->op.same_as(tl::pack_b8x4())) {
     print_extern_call_expr(os, "tl::pack_b8x4");
+  } else if (op->op.same_as(tl::fence_sys())) {
+    ICHECK_EQ(op->args.size(), 0U);
+    os << "__threadfence_system()";
   } else if (op->op.same_as(tl::sync_grid())) {
     this->need_cooperative_groups_ = true;
     this->need_grid_sync_ = true;

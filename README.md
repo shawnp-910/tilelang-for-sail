@@ -16,6 +16,10 @@ The PPU backend adds native code generation, runtime integration, and hardware-s
 - **Multi-precision MMA dispatch**: Hardware-specific MMA instruction dispatchers covering FP32, FP16, BF16, FP8 (E4M3FN/E5M2), MXFP4 scaled, and INT8 precisions, with per-architecture atom shape selection for `ppu0010` and `ppu0015`.
 - **GEMM layout management**: PPU-specific GEMM layout functions handling all transpose combinations (NN/NT/TN/TT), chained RS vs normal RS differentiation, and `ldmatrix.swzl` modes for sub-16-bit data types.
 
+## TileScale distributed operators
+
+The SAIL wheel also installs `tilescale.ppu`. It provides HGGC peer access, sailSHMEM buffers, fused tensor-parallel collectives and a common MegaMoE API for decode and prefill. The [multi-device guide](docs/get_started/TileScale.md) covers setup, correctness checks and timing. See the [examples](examples/ppu/fusion/) for runnable cases and the [MegaMoE configurations](examples/ppu/fusion/megamoe/README.md) for supported shapes and topologies.
+
 ## PPU Pass Configs
 
 Two PPU-specific pass configs control hardware optimization features. AIU lowering is **disabled by default** and must be explicitly enabled via `pass_configs`; `ldmatrix.swzl` is **enabled by default** on `ppu0015`:

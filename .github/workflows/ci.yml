@@ -705,7 +705,7 @@ jobs:
           nproc_per_node: 1
           node_selector: "board-type=${{ matrix.board }}"
           namespace: ppu-sched
-          host_volumes: /nas_aisw:/nas_aisw,/wl_nas:/mnt/wl_nas
+          host_volumes: /nas_aisw:/nas_aisw:ro,/wl_nas:/mnt/wl_nas:ro
           extra_env: BOARD_TYPE=${{ matrix.board }}
           timeout_minutes: 300
           command: |
@@ -720,9 +720,25 @@ jobs:
             NO_VERSION_LABEL=OFF NO_GIT_VERSION=1 python -m build --wheel || { echo "[FATAL] tilelang wheel build failed"; exit 1; }
 
             # ---- Install PPU-specific dependencies ----
-            pip install pytest==9.0.0 pyyaml==6.0.3 junit-xml
-            pip install einops==0.8.1 ninja==1.13.0 mkl==2021.4.0 cuda-bindings==13.0
-            pip install 'z3-solver>=4.13.0,<4.15.5' tabulate
+            if ! (pip install pytest==9.0.0 pyyaml==6.0.3 junit-xml &&
+                  pip install einops==0.8.1 ninja==1.13.0 cuda-bindings==13.0 &&
+                  pip install 'z3-solver>=4.13.0,<4.15.5' tabulate); then
+              echo "[FATAL] PPU test dependency installation failed"
+              exit 1
+            fi
+
+            # Retry the full install when a wheel download stalls mid-transfer.
+            for attempt in 1 2 3; do
+              if pip install --timeout 120 --retries 3 mkl==2021.4.0; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "[FATAL] MKL installation failed after $attempt attempts"
+                exit 1
+              fi
+              echo "[WARN] MKL installation attempt $attempt failed. Retrying in 10 seconds."
+              sleep 10
+            done
             yes | pip uninstall nvidia-cuda-nvrtc 2>/dev/null || true
             # Use the image-preinstalled torch/triton (hggcrt3 variant, compatible with PPU SDK libacblas).
             cd /workspace/source
@@ -756,7 +772,7 @@ jobs:
             TEST_RC=${TEST_RC:-0}
 
             # ---- Copy results to NAS ----
-            NAS_RESULT_DIR="/mnt/wl_nas/devops/tilelang-ci/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.board }}"
+            NAS_RESULT_DIR="/mnt/wl_nas/devops/${{ github.run_id }}-${{ github.run_attempt }}/tilelang-ci/${{ matrix.board }}"
             mkdir -p "$NAS_RESULT_DIR"
             cp test_result.xml "$NAS_RESULT_DIR/" 2>/dev/null || true
             # Propagate original test exit code
@@ -767,7 +783,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          NAS_RESULT_DIR="/wl_nas/devops/tilelang-ci/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.board }}"
+          NAS_RESULT_DIR="/wl_nas/devops/${{ github.run_id }}-${{ github.run_attempt }}/tilelang-ci/${{ matrix.board }}"
           python3 .github/scripts/report_test_results.py \
             --xml "$NAS_RESULT_DIR/test_result.xml" \
             --title "TileLang PPU Test Results (${{ matrix.board }})" \
