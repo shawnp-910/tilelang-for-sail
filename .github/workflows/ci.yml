@@ -1225,7 +1225,11 @@ jobs:
           command: |
             git config --global --add safe.directory '*'
             cd /workspace/source
-            unset PIP_INDEX_URL
+            # Keep the image-baked PIP_INDEX_URL (internal Artifactory index on
+            # download.t-head.cn, reachable from the pods): PEP 517 build isolation
+            # and wheel dependency resolution use the default index and cannot
+            # reliably reach files.pythonhosted.org. Explicit -i flags below still
+            # take precedence for open-source installs.
             git config --global --unset-all url.https://ai-gerrit.eng.t-head.cn/Public/Github/.insteadOf 2>/dev/null || true
             source /usr/local/PPU_SDK/envsetup.sh
             # GCC's -fuse-ld=lld looks for ld.lld, but the SDK only ships the generic lld driver.

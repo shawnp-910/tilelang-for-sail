@@ -642,7 +642,6 @@ jobs:
             if [ -x /usr/local/PPU_SDK/bin/lld ] && [ ! -e /usr/local/PPU_SDK/bin/ld.lld ]; then
               ln -sf /usr/local/PPU_SDK/bin/lld /usr/local/PPU_SDK/bin/ld.lld
             fi
-            unset PIP_INDEX_URL
             git config --global --unset-all url.https://ai-gerrit.eng.t-head.cn/Public/Github/.insteadOf 2>/dev/null || true
 
             WORKSPACE="/workspace"
@@ -663,7 +662,7 @@ jobs:
             echo "Verified NEW snapshot: base=$BASE_SHA head=$HEAD_SHA tree=$NEW_TREE"
             mkdir -p "$NAS_OUT"
 
-            pip install wheel build setuptools cython packaging 'setuptools==68.1.2' \
+            pip install -i https://mirrors.aliyun.com/pypi/simple/ wheel build setuptools cython packaging 'setuptools==68.1.2' \
               pytest==9.0.0 pyyaml==6.0.3 junit-xml einops==0.8.1 ninja==1.13.0 \
               mkl==2021.4.0 cuda-bindings==13.0 'z3-solver>=4.13.0,<4.15.5' tabulate matplotlib
             yes | pip uninstall nvidia-cuda-nvrtc 2>/dev/null || true
@@ -679,7 +678,7 @@ jobs:
               python -m build --wheel -C cmake.define.USE_PPU=ON || { echo "[FATAL] NEW wheel build failed"; exit 1; }
             source "$WORKSPACE/venv_new/bin/activate"
             pip install "$NEW_SRC"/dist/*.whl
-            pip install pytest pyyaml==6.0.3 tabulate matplotlib einops
+            pip install pytest pyyaml==6.0.3 tabulate matplotlib einops -i https://mirrors.aliyun.com/pypi/simple/
             deactivate
             echo "::endgroup::"
 
@@ -700,7 +699,7 @@ jobs:
               python -m build --wheel -C cmake.define.USE_PPU=ON || { echo "[FATAL] OLD wheel build failed"; exit 1; }
             source "$WORKSPACE/venv_old/bin/activate"
             pip install "$OLD_SRC"/dist/*.whl
-            pip install pytest pyyaml==6.0.3 tabulate matplotlib einops
+            pip install pytest pyyaml==6.0.3 tabulate matplotlib einops -i https://mirrors.aliyun.com/pypi/simple/
             deactivate
             echo "::endgroup::"
 

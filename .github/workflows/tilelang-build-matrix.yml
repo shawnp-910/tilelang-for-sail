@@ -303,9 +303,7 @@ jobs:
               echo "[FATAL] pod source commit does not match the upload metadata" >&2
               exit 1
             fi
-            # The image bakes in PIP_INDEX_URL pointing at an unreachable
-            # internal server; unset it (same as this repo's ci.yml).
-            unset PIP_INDEX_URL
+
             git config --global --unset-all url.https://ai-gerrit.eng.t-head.cn/Public/Github/.insteadOf 2>/dev/null || true
 
             # PPU SDK is pre-installed in the docker image
@@ -337,7 +335,7 @@ jobs:
             fi
 
             # ── Build wheel (recipe from this repo's ci.yml ppu-tests) ──
-            pip install wheel build setuptools cython packaging 'setuptools==68.1.2'
+            pip install -i https://mirrors.aliyun.com/pypi/simple/ wheel build setuptools cython packaging 'setuptools==68.1.2'
 
             # NO_GIT_VERSION is deliberately NOT set (unlike ci.yml): the
             # git hash in the wheel version keeps filenames unique across
@@ -365,7 +363,7 @@ jobs:
             echo "[INFO] wheel: $(cd dist && ls tilelang*.whl 2>/dev/null)"
 
             # ── Runtime deps for import + smoke (subset of ci.yml ppu-tests) ──
-            pip install pyyaml==6.0.3 einops==0.8.1 ninja==1.13.0 mkl==2021.4.0 cuda-bindings==13.0 'z3-solver>=4.13.0,<4.15.5' tabulate
+            pip install -i https://mirrors.aliyun.com/pypi/simple/ pyyaml==6.0.3 einops==0.8.1 ninja==1.13.0 mkl==2021.4.0 cuda-bindings==13.0 'z3-solver>=4.13.0,<4.15.5' tabulate
             yes | pip uninstall nvidia-cuda-nvrtc 2>/dev/null || true
             # Use the image-preinstalled torch/triton (hggcrt3 variant,
             # compatible with the PPU SDK's libacblas). flash-attn is
