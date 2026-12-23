@@ -41,7 +41,6 @@ def tilelang_callback_ascend_compile(code, target, pass_config=None):
 
     aibin = bisheng.compile_ascend(
         code,
-        target_format=compile_format,
         npu_arch=target_arch,
         options=options,
         verbose=env.get_default_verbose(),
@@ -62,8 +61,7 @@ def tilelang_callback_pto_compile(code, target, pass_config=None):
         target_kind=target.kind.name,
         target_arch=pto_arch,
         compile_format=compile_format,
-        options=pto_flags,
-        linker_options=list(pto_toolchain.BISHENG_FATOBJ_LINK_FLAGS),
+        options=[*pto_flags, *pto_toolchain.BISHENG_FATOBJ_LINK_FLAGS],
         toolchain=pto_toolchain.toolchain_stamp(),
     )
     cached_binary = PTOBinaryCache.load(cache_key, compile_format)

@@ -1,7 +1,6 @@
 import argparse
 import itertools
 import logging
-import torch
 
 import tilelang.language as T
 from tilelang.autotuner import autotune
@@ -37,14 +36,9 @@ def ref_program(A, B):
     return A @ B.T
 
 
-def get_configs(M, N, K, with_roller, **kwargs):
+def get_configs(*args, **kwargs):
     """
     Generate a list of configuration dictionaries that will be used for tuning.
-
-    Parameters
-    ----------
-    with_roller : bool
-        Whether to enable bitblas roller to deduce search spaces
 
     Returns
     -------
@@ -52,54 +46,14 @@ def get_configs(M, N, K, with_roller, **kwargs):
         Each configuration dict includes various block sizes, pipeline stages,
         thread numbers, and other parameters to explore during autotuning.
     """
-    if with_roller:
-        from tilelang.carver.template import MatmulTemplate
-        from tilelang.carver.arch import CUDA
-        from tilelang.carver.arch import CDNA
-
-        arch = CUDA("cuda") if torch.version.hip is None else CDNA("hip")
-        topk = 10
-
-        carve_template = MatmulTemplate(
-            M=M,
-            N=N,
-            K=K,
-            in_dtype=T.float16,
-            out_dtype=T.float16,
-            accum_dtype=T.float32,
-        ).with_arch(arch)
-
-        func = carve_template.equivalent_function()
-        assert func is not None, "Function is None"
-
-        roller_hints = carve_template.recommend_hints(topk=topk)
-
-        if roller_hints is None:
-            raise ValueError("No Roller Hints Found for TensorCore Scheduling")
-
-        configs = []
-        for hint in roller_hints:
-            config = {}
-            block_m, block_n = hint.block
-            warp_m, warp_n = hint.warp
-            # block_rows, block_cols represents warp partitioning
-            block_rows, block_cols = block_m // warp_m, block_n // warp_n
-            config["block_M"] = block_m
-            config["block_N"] = block_n
-            config["block_K"] = hint.rstep[0]
-            config["num_stages"] = hint.pipeline_stage
-            config["thread_num"] = block_rows * block_cols * 32
-            configs.append(config)
-    else:
-        iter_params = dict(
-            block_M=[64, 128, 256],
-            block_N=[64, 128, 256],
-            block_K=[32, 64],
-            num_stages=[0, 1, 2, 3],
-            thread_num=[128, 256],
-        )
-        return [{k: v for k, v in zip(iter_params, values)} for values in itertools.product(*iter_params.values())]
-    return configs
+    iter_params = dict(
+        block_M=[64, 128, 256],
+        block_N=[64, 128, 256],
+        block_K=[32, 64],
+        num_stages=[0, 1, 2, 3],
+        thread_num=[128, 256],
+    )
+    return [{k: v for k, v in zip(iter_params, values)} for values in itertools.product(*iter_params.values())]
 
 
 @autotune(
@@ -115,7 +69,6 @@ def matmul(
     M,
     N,
     K,
-    with_roller,
     block_M=None,
     block_N=None,
     block_K=None,
@@ -189,18 +142,16 @@ if __name__ == "__main__":
     parser.add_argument("--m", type=int, default=16384, help="Matrix dimension M")
     parser.add_argument("--n", type=int, default=16384, help="Matrix dimension N")
     parser.add_argument("--k", type=int, default=16384, help="Matrix dimension K")
-    parser.add_argument("--with_roller", action="store_true", default=False, help="Whether to use roller to deduce search spaces")
     parser.add_argument("--dtype", type=str, default="float16", choices=["float16", "int8"], help="Input data type")
     args = parser.parse_args()
 
     M, N, K = args.m, args.n, args.k
-    with_roller = args.with_roller
 
     # Compute total floating-point operations
     total_flops = 2 * M * N * K
 
     # Run autotuning
-    best_result = matmul(M, N, K, with_roller)
+    best_result = matmul(M, N, K)
     best_latency = best_result.latency
     best_config = best_result.config
     ref_latency = best_result.ref_latency

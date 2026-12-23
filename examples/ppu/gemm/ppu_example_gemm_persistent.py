@@ -1,7 +1,7 @@
 import tilelang
 import tilelang.ppu.language as T
 from tilelang.ppu import PassConfigKey
-from tilelang.carver.arch import driver
+from tilelang.cuda import driver
 import argparse
 
 

@@ -3,7 +3,6 @@
 
 from __future__ import absolute_import as _abs
 
-import contextlib
 import os
 import shlex
 import shutil
@@ -120,31 +119,6 @@ def toolchain_stamp() -> dict[str, str]:
     return stamp
 
 
-def find_ld_lld_path() -> str:
-    """Find the CCE-capable ``ld.lld`` shipped with the Ascend toolkit."""
-    candidates: list[Path] = []
-    for env_name in ("BISHENG_HOME", "ASCEND_HOME_PATH", "ASCEND_TOOLKIT_HOME"):
-        root = os.environ.get(env_name)
-        if not root:
-            continue
-        root_path = Path(root)
-        candidates.extend((root_path / "bin" / "ld.lld", root_path / "ld.lld"))
-
-    with contextlib.suppress(RuntimeError):
-        candidates.append(Path(find_bisheng_path()).with_name("ld.lld"))
-
-    for candidate in candidates:
-        if candidate.is_file():
-            return str(candidate)
-
-    path = shutil.which("ld.lld")
-    if path is not None:
-        return path
-    raise RuntimeError(
-        "Cannot find ld.lld. Install the Ascend toolkit and put its bin directory in PATH, or set ASCEND_HOME_PATH/BISHENG_HOME."
-    )
-
-
 def normalize_options(options: str | Sequence[str] | None) -> list[str]:
     """Normalize shell-like compiler options into individual argv tokens."""
     if options is None:
@@ -190,8 +164,8 @@ def get_bisheng_compile_options(
 
 
 def get_aibin_linker_options() -> list[str]:
-    """Return options used to turn relocatable CCE code into executable ELF."""
-    return ["-m", "aicorelinux", "-Ttext", "0", "--no-mmap-output-file"]
+    """Return options used to turn relocatable code into executable ELF."""
+    return ["-static", "-m", "aicorelinux", "-Ttext", "0", "--no-mmap-output-file"]
 
 
 def _run_command(command: list[str], code: str, verbose: bool, stage: str) -> None:
@@ -205,23 +179,17 @@ def _run_command(command: list[str], code: str, verbose: bool, stage: str) -> No
 
 def compile_ascend(
     code,
-    target_format="o",
     npu_arch=None,
     options=None,
     path_target=None,
     verbose=False,
 ):
-    """Compile Ascend source code with the bisheng compiler.
+    """Compile Ascend source code into a linked executable ELF (aibin).
 
     Parameters
     ----------
     code : str
         The Ascend kernel source code.
-
-    target_format : str
-        Output format: ``"o"`` for a relocatable host object, ``"so"`` for a
-        host shared library, or ``"aibin"`` for an executable CCE ELF suitable
-        for ``aclrtBinaryLoadFromData``.
 
     npu_arch : str, optional
         NPU architecture string passed via ``--npu-arch=<arch>`` (e.g.
@@ -241,14 +209,11 @@ def compile_ascend(
     data : bytearray
         Contents of the compiled output file.
     """
-    if target_format not in {"o", "so", "aibin"}:
-        raise ValueError(f"Unsupported Ascend target format: {target_format}")
 
     temp = utils.tempdir(keep_for_debug=not env.should_cleanup_temp_files())
     # Use .asc suffix so bisheng auto-detects the language without ``-x asc``
     temp_code = temp.relpath("tl_kernel.asc")
-    suffix = "so" if target_format == "so" else ("aibin" if target_format == "aibin" else "o")
-    temp_target = temp.relpath(f"tl_kernel.{suffix}")
+    temp_target = temp.relpath("tl_kernel.aibin")
 
     with open(temp_code, "w") as out_file:
         out_file.write(code)
@@ -258,42 +223,38 @@ def compile_ascend(
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
 
-    compile_options = get_bisheng_compile_options(npu_arch, options)
-    if target_format == "aibin":
-        # Bisheng emits a relocatable CCE ELF. ACL requires a linked executable
-        # CCE ELF, so mirror the toolchain's two-stage flow explicitly.
-        rel_object = temp.relpath("tl_kernel.rel.o")
-        compile_command = [
-            find_bisheng_path(),
-            *compile_options,
-            "--cce-aicore-only",
-            temp_code,
-            "-o",
-            rel_object,
-        ]
-        _run_command(compile_command, code, verbose, "device compilation")
+    bisheng_path = find_bisheng_path()
+    ld_lld_path = os.path.join(os.path.dirname(bisheng_path), "ld.lld")
+    if not os.path.isfile(ld_lld_path):
+        ld_lld_path = shutil.which("ld.lld")
+        if ld_lld_path is None:
+            raise RuntimeError(
+                f"Cannot find ld.lld next to the bisheng compiler ({os.path.dirname(bisheng_path)}) or on PATH. "
+                "Install a complete Ascend toolkit or place ld.lld beside bisheng."
+            )
 
-        link_command = [
-            find_ld_lld_path(),
-            *get_aibin_linker_options(),
-            rel_object,
-            "-o",
-            file_target,
-        ]
-        _run_command(link_command, code, verbose, "device link")
-    else:
-        command = [
-            find_bisheng_path(),
-            *compile_options,
-            # Avoid mmap output writes on distributed filesystems.
-            "-Wl,--no-mmap-output-file",
-        ]
-        if target_format == "so":
-            command.append("-shared")
-        else:
-            command.append("-c")
-        command.extend([temp_code, "-o", file_target])
-        _run_command(command, code, verbose, "compilation")
+    compile_options = get_bisheng_compile_options(npu_arch, options)
+    compile_command = [
+        bisheng_path,
+        *compile_options,
+        "--cce-aicore-only",
+        "--cce-disable-device-cvlink-mmap",  # Avoid ld.lld mmap write amplification on distributed FS
+        temp_code,
+        "-o",
+        file_target,
+    ]
+    _run_command(compile_command, code, verbose, "device compilation")
+
+    # ACL requires a linked executable ELF (aibin), link stage needed,
+    # Skipping the link leaves global symbols unresolved.
+    link_command = [
+        ld_lld_path,
+        *get_aibin_linker_options(),
+        file_target,
+        "-o",
+        file_target,
+    ]
+    _run_command(link_command, code, verbose, "device link")
 
     with open(file_target, "rb") as f:
         data = bytearray(f.read())

@@ -541,12 +541,12 @@ jobs:
           echo "NEW tree: $NEW_TREE"
           echo "new_tree=$NEW_TREE" >> "$GITHUB_OUTPUT"
 
-      - name: Setup Python 3.10
+      - name: Setup Python 3.11
         uses: actions/setup-python@v6
         with:
-          python-version: "3.10"
+          python-version: "3.11"
 
-      - name: Check AST with Python 3.10
+      - name: Check AST with Python 3.11
         run: python -m compileall -q -f tilelang
 
       - name: Pre-commit Lint

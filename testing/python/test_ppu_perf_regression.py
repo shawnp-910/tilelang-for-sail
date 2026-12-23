@@ -1248,7 +1248,7 @@ class TestWorkflowYAML:
         steps = job["steps"]
         setup = next(step for step in steps if step.get("uses", "").startswith("actions/setup-python@"))
         assert setup["uses"] == "actions/setup-python@v6"
-        assert setup["with"]["python-version"] == "3.10"
+        assert setup["with"]["python-version"] == "3.11"
         runs = [step["run"] for step in steps if "run" in step]
         assert "python -m compileall -q -f tilelang" in runs
         assert "pipx run pre-commit run --all-files --color=always --show-diff-on-failure" in runs
