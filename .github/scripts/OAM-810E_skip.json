@@ -288,30 +288,6 @@
     "reason": "analyze module targets CUDA device, not available on PPU"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_recommend_hints.py",
-    "test_filter": "test_general_reduction_recommend_hints",
-    "extra_args": [],
-    "reason": "Temporarily disabled: use_cuda is being removed"
-  },
-  {
-    "file_path": "testing/python/carver/test_tilelang_carver_recommend_hints.py",
-    "test_filter": "test_elementwise_recommend_hints",
-    "extra_args": [],
-    "reason": "Temporarily disabled: use_cuda is being removed"
-  },
-  {
-    "file_path": "testing/python/carver/test_tilelang_carver_recommend_hints.py",
-    "test_filter": "test_matmul_recommend_hints",
-    "extra_args": [],
-    "reason": "Temporarily disabled: use_cuda is being removed"
-  },
-  {
-    "file_path": "testing/python/carver/test_tilelang_carver_recommend_hints.py",
-    "test_filter": "test_gemv_recommend_hints",
-    "extra_args": [],
-    "reason": "Temporarily disabled: use_cuda is being removed"
-  },
-  {
     "file_path": "testing/python/issue/test_tilelang_issue_2123.py",
     "test_filter": "test_issue_2123_atomic_load_lower_access_ptr_pipeline",
     "extra_args": [],
@@ -3222,12 +3198,6 @@
     "reason": "Requires gfx950 (CDNA4/MI350)"
   },
   {
-    "file_path": "testing/python/amd/test_tilelang_gfx950_copy_async.py",
-    "test_filter": "test_gfx950_smem_cap_160kb",
-    "extra_args": [],
-    "reason": "Run-time support for ROCm not present"
-  },
-  {
     "file_path": "testing/python/amd/test_tilelang_hip_atomic_load_store.py",
     "test_filter": "test_atomic_load_store_hip[acquire-seq_cst]",
     "extra_args": [],
@@ -4236,62 +4206,44 @@
     "reason": "Run-time support for CUDA not present"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_cuda_driver_properties.py",
+    "file_path": "testing/python/cuda/test_tilelang_cuda_driver_properties.py",
     "test_filter": "test_device_get_device_name",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_cuda_driver_properties.py",
+    "file_path": "testing/python/cuda/test_tilelang_cuda_driver_properties.py",
     "test_filter": "test_device_get_max_dynamic_shared_size_bytes",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_cuda_driver_properties.py",
+    "file_path": "testing/python/cuda/test_tilelang_cuda_driver_properties.py",
     "test_filter": "test_device_get_num_sms",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_cuda_driver_properties.py",
+    "file_path": "testing/python/cuda/test_tilelang_cuda_driver_properties.py",
     "test_filter": "test_device_get_persisting_l2_cache_size",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_cuda_driver_properties.py",
+    "file_path": "testing/python/cuda/test_tilelang_cuda_driver_properties.py",
     "test_filter": "test_device_get_registers_per_block",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_cuda_driver_properties.py",
+    "file_path": "testing/python/cuda/test_tilelang_cuda_driver_properties.py",
     "test_filter": "test_device_get_shared_memory_per_block",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
   {
-    "file_path": "testing/python/carver/test_tilelang_carver_cuda_driver_properties.py",
+    "file_path": "testing/python/cuda/test_tilelang_cuda_driver_properties.py",
     "test_filter": "test_driver_get_device_properties",
-    "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
-  },
-  {
-    "file_path": "testing/python/carver/test_tilelang_carver_generate_hints.py",
-    "test_filter": "test_general_matmul_emit_configs",
-    "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
-  },
-  {
-    "file_path": "testing/python/carver/test_tilelang_carver_generate_hints.py",
-    "test_filter": "test_general_matmul_matmul_emit_configs",
-    "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
-  },
-  {
-    "file_path": "testing/python/carver/test_tilelang_carver_recommend_hints.py",
-    "test_filter": "test_fmha_recommend_hints",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
@@ -8755,24 +8707,6 @@
   },
   {
     "file_path": "testing/python/language/test_tilelang_language_gemm_blockscaled.py",
-    "test_filter": "test_sm100_1cta_blockscaled_gemm_lowers_to_tcgen05[gemm_blockscaled-False]",
-    "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
-  },
-  {
-    "file_path": "testing/python/language/test_tilelang_language_gemm_blockscaled.py",
-    "test_filter": "test_sm100_1cta_blockscaled_gemm_lowers_to_tcgen05[tcgen05_gemm_blockscaled-False]",
-    "extra_args": [],
-    "reason": "Compile-time support for CUDA not present"
-  },
-  {
-    "file_path": "testing/python/language/test_tilelang_language_gemm_blockscaled.py",
-    "test_filter": "test_sm100_1cta_blockscaled_gemm_lowers_to_tcgen05[tcgen05_gemm_blockscaled-True]",
-    "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
-  },
-  {
-    "file_path": "testing/python/language/test_tilelang_language_gemm_blockscaled.py",
     "test_filter": "test_sm100_rejects_fragment_accumulator_blockscaled_gemm",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
@@ -9368,12 +9302,6 @@
   {
     "file_path": "testing/python/language/test_tilelang_language_nvf4_mma_block_scale.py",
     "test_filter": "test_nvf4_mma_block_scale_scale_buffer_aliasing[True-True-True-2]",
-    "extra_args": [],
-    "reason": "Run-time support for CUDA not present"
-  },
-  {
-    "file_path": "testing/python/language/test_tilelang_language_nvf4_mma_block_scale.py",
-    "test_filter": "test_nvf4_mma_block_scale_varying_scale_correctness",
     "extra_args": [],
     "reason": "Run-time support for CUDA not present"
   },
@@ -17470,24 +17398,6 @@
     "test_filter": "test_cutedsl_codegen_supports_cumsum",
     "extra_args": [],
     "reason": "TileLang CuTeDSL codegen requires TVM built with CUDA support."
-  },
-  {
-    "file_path": "testing/python/target/test_tilelang_rocm_target.py",
-    "test_filter": "test_carver_rejects_unsupported_rdna_generations",
-    "extra_args": [],
-    "reason": "Run-time support for gpu not present"
-  },
-  {
-    "file_path": "testing/python/target/test_tilelang_rocm_target.py",
-    "test_filter": "test_rdna_device_model_rejects_unsupported_generation_before_device_probe",
-    "extra_args": [],
-    "reason": "Run-time support for gpu not present"
-  },
-  {
-    "file_path": "testing/python/target/test_tilelang_rocm_target.py",
-    "test_filter": "test_rdna_tensor_instruction_lookup_is_generation_aware",
-    "extra_args": [],
-    "reason": "Run-time support for gpu not present"
   },
   {
     "file_path": "testing/python/tilelibrary/test_tilelang_tilelibrary_gemm_sp.py",

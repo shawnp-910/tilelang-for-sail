@@ -7,6 +7,7 @@ import tilelang
 import tilelang.language.common as common
 import tilelang.ppu.language as T
 from tvm import tirx
+from tvm.target import Target
 from tvm.tirx.stmt_functor import post_order_visit
 
 
@@ -131,3 +132,24 @@ def test_ppu_intrinsics_construct_registered_ops():
 def test_ppu_rng_rejects_cuda_generator():
     with pytest.raises(ValueError, match="Unsupported PPU random generator"):
         T.rng_init(42, 0, generator="curandStatePhilox4_32_10_t")
+
+
+@tilelang.testing.requires_ppu(support_required="compile-only")
+def test_ppu_lower_owns_target_context():
+    """Verify PPU lowering establishes and restores target scope (upstream #4055)."""
+
+    @T.prim_func
+    def main(A: T.Tensor((64,), T.float32), B: T.Tensor((64,), T.float32)):
+        with T.Kernel(1, threads=64):
+            for i in T.Parallel(64):
+                B[i] = A[i]
+
+    target = {"kind": "ppu", "arch": "ppu_15"}
+    assert Target.current(allow_none=True) is None
+    tilelang.lower(main, target=target)
+    assert Target.current(allow_none=True) is None
+
+    with Target("c") as ambient:
+        tilelang.lower(main, target=target)
+        assert Target.current().same_as(ambient)
+    assert Target.current(allow_none=True) is None

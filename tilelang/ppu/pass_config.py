@@ -1,7 +1,7 @@
-from enum import Enum
+from enum import StrEnum
 
 
-class PassConfigKey(str, Enum):
+class PassConfigKey(StrEnum):
     """Pass configuration keys owned by the PPU target pipeline."""
 
     TL_PPU_COMPILER = "tl.ppu_compiler"

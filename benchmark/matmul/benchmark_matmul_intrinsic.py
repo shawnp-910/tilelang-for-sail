@@ -168,14 +168,9 @@ def ref_program(A, B):
     return A @ B.T
 
 
-def get_configs(M, N, K, in_dtype, out_dtype, accum_dtype, with_roller, **kwargs):
+def get_configs(*args, **kwargs):
     """
     Generate a list of configuration dictionaries that will be used for tuning.
-
-    Parameters
-    ----------
-    with_roller : bool
-        Whether to enable bitblas roller to deduce search spaces
 
     Returns
     -------
@@ -183,61 +178,16 @@ def get_configs(M, N, K, in_dtype, out_dtype, accum_dtype, with_roller, **kwargs
         Each configuration dict includes various block sizes, pipeline stages,
         thread numbers, and other parameters to explore during autotuning.
     """
-    if with_roller:
-        from tilelang.carver.template import MatmulTemplate
-        from tilelang.carver.arch import CUDA
-        from tilelang.carver.arch import CDNA
-        from tilelang.carver.roller.rasterization import NoRasterization
-        import torch
-
-        arch = CUDA("cuda") if torch.version.hip is None else CDNA("hip")
-        topk = 10
-
-        carve_template = MatmulTemplate(
-            M=M,
-            N=N,
-            K=K,
-            in_dtype=T.float16,
-            out_dtype=T.float16,
-            accum_dtype=T.float16,
-        ).with_arch(arch)
-
-        func = carve_template.equivalent_function()
-        assert func is not None, "Function is None"
-
-        roller_hints = carve_template.recommend_hints(topk=topk)
-
-        if roller_hints is None:
-            raise ValueError("No Roller Hints Found for TensorCore Scheduling")
-
-        configs = []
-        for hint in roller_hints:
-            config = {}
-            block_m, block_n = hint.block
-            warp_m, warp_n = hint.warp
-            config["block_row_warps"] = block_m // warp_m
-            config["block_col_warps"] = block_n // warp_n
-            config["warp_row_tiles"] = warp_m
-            config["warp_col_tiles"] = warp_n
-            config["chunk"] = hint.rstep[0]
-            config["stage"] = hint.pipeline_stage
-            config["enable_rasteration"] = hint.rasterization_plan is not NoRasterization
-            configs.append(config)
-        for config in configs:
-            print(config)
-    else:
-        iter_params = dict(
-            block_row_warps=[1, 2, 4],
-            block_col_warps=[1, 2, 4],
-            warp_row_tiles=[16, 32, 64, 128],
-            warp_col_tiles=[16, 32, 64, 128],
-            chunk=[32, 64, 128, 256],
-            stage=[0, 2],
-            enable_rasteration=[True, False],
-        )
-        return [{k: v for k, v in zip(iter_params, values)} for values in itertools.product(*iter_params.values())]
-
-    return configs
+    iter_params = dict(
+        block_row_warps=[1, 2, 4],
+        block_col_warps=[1, 2, 4],
+        warp_row_tiles=[16, 32, 64, 128],
+        warp_col_tiles=[16, 32, 64, 128],
+        chunk=[32, 64, 128, 256],
+        stage=[0, 2],
+        enable_rasteration=[True, False],
+    )
+    return [{k: v for k, v in zip(iter_params, values)} for values in itertools.product(*iter_params.values())]
 
 
 @autotune(
@@ -257,7 +207,6 @@ def matmul(
     in_dtype=T.float16,
     out_dtype=T.float16,
     accum_dtype=T.float16,
-    with_roller=False,
     block_row_warps=None,
     block_col_warps=None,
     warp_row_tiles=None,
@@ -303,7 +252,6 @@ if __name__ == "__main__":
     parser.add_argument("--m", type=int, default=16384, help="Matrix dimension M")
     parser.add_argument("--n", type=int, default=16384, help="Matrix dimension N")
     parser.add_argument("--k", type=int, default=16384, help="Matrix dimension K")
-    parser.add_argument("--with_roller", type=bool, default=False, help="Whether to use roller to deduce search spaces")
     parser.add_argument("--dtype", type=str, default="float16", choices=["float16", "int8"], help="Input data type")
     args = parser.parse_args()
 
@@ -311,13 +259,11 @@ if __name__ == "__main__":
     in_dtype = T.dtype(args.dtype)
     out_dtype = T.float32 if in_dtype == T.int8 else T.float16
     accum_dtype = T.float32 if in_dtype == T.int8 else T.float16
-    with_roller = args.with_roller
-    with_roller = True
     # Compute total floating-point operations
     total_flops = 2 * M * N * K
 
     # Run autotuning
-    best_result = matmul(M, N, K, in_dtype, out_dtype, accum_dtype, with_roller)
+    best_result = matmul(M, N, K, in_dtype, out_dtype, accum_dtype)
     best_latency = best_result.latency
     best_config = best_result.config
     ref_latency = best_result.ref_latency

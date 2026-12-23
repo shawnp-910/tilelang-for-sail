@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <hggc_runtime.h>
+#include <type_traits>
 #else
 // hgrtc has no host standard library; the std:: names used by the templates
 // come from the SDK's device-side one instead.
@@ -1415,6 +1416,75 @@ TL_DEVICE float_e4m3_t RoundTiesAwayFromZero(float_e4m3_t x) {
 
 TL_DEVICE float_e5m2_t RoundTiesAwayFromZero(float_e5m2_t x) {
   return float_e5m2_t(cutlass::float_e5m2_t(roundf(float(x))));
+}
+
+// Unified scalar cast helper for PPU/ACTLIZE low-precision float types.
+// Centralizes constructor disambiguation (64-bit integer -> fp16/bf16/fp8/
+// fp4/tf32, custom-float <-> custom-float, fp16 -> int8/uint8) and preserves
+// single round-to-nearest-even for 64-bit integer -> fp16/bf16 via PPU SDK
+// intrinsics.
+template <typename Dst, typename Src> TL_DEVICE Dst cast(Src x) {
+  constexpr bool kSrcIsSigned64 =
+      std::is_same_v<Src, long long> ||
+      (std::is_same_v<Src, long> && sizeof(long) == 8);
+  constexpr bool kSrcIsUnsigned64 =
+      std::is_same_v<Src, unsigned long long> ||
+      (std::is_same_v<Src, unsigned long> && sizeof(unsigned long) == 8);
+  constexpr bool kSrcIsInt64 = kSrcIsSigned64 || kSrcIsUnsigned64;
+  constexpr bool kSrcIsBuiltin = std::is_integral_v<Src> ||
+                                 std::is_same_v<Src, float> ||
+                                 std::is_same_v<Src, double>;
+  constexpr bool kSrcIsHalf =
+      std::is_same_v<Src, half_t> || std::is_same_v<Src, __half>;
+  constexpr bool kDstIsBuiltin = std::is_integral_v<Dst> ||
+                                 std::is_same_v<Dst, float> ||
+                                 std::is_same_v<Dst, double>;
+
+  if constexpr (std::is_same_v<Dst, Src>) {
+    return x;
+  } else if constexpr (std::is_same_v<Src, half_t> &&
+                       std::is_same_v<Dst, __half>) {
+    return x.to_half();
+  } else if constexpr (std::is_same_v<Src, __half> &&
+                       std::is_same_v<Dst, half_t>) {
+    return half_t(x);
+  } else if constexpr (std::is_same_v<Src, bfloat16_t> &&
+                       std::is_same_v<Dst, __ppu_bfloat16>) {
+    return x.to_ppu_bfloat16();
+  } else if constexpr (std::is_same_v<Src, __ppu_bfloat16> &&
+                       std::is_same_v<Dst, bfloat16_t>) {
+    return bfloat16_t(x);
+  } else if constexpr (kSrcIsInt64 && std::is_same_v<Dst, __half>) {
+    if constexpr (kSrcIsSigned64) {
+      return __ll2half_rn(x);
+    } else {
+      return __ull2half_rn(x);
+    }
+  } else if constexpr (kSrcIsInt64 && std::is_same_v<Dst, half_t>) {
+    return half_t(cast<__half>(x));
+  } else if constexpr (kSrcIsInt64 && std::is_same_v<Dst, __ppu_bfloat16>) {
+    if constexpr (kSrcIsSigned64) {
+      return __ll2bfloat16_rn(x);
+    } else {
+      return __ull2bfloat16_rn(x);
+    }
+  } else if constexpr (kSrcIsInt64 && std::is_same_v<Dst, bfloat16_t>) {
+    return bfloat16_t(cast<__ppu_bfloat16>(x));
+  } else if constexpr ((kSrcIsInt64 || !kSrcIsBuiltin) && !kDstIsBuiltin) {
+    // Disambiguate remaining 64-bit int or custom-float -> custom-float casts
+    // (cross-half, fp8/fp4 -> __ppu_bfloat16, fp8, fp6, fp4, tf32) through
+    // float.
+    return static_cast<Dst>(static_cast<float>(x));
+  } else if constexpr (kSrcIsHalf && std::is_integral_v<Dst> &&
+                       sizeof(Dst) == 1 && !std::is_same_v<Dst, bool>) {
+    if constexpr (std::is_same_v<Dst, unsigned char>) {
+      return static_cast<Dst>(static_cast<unsigned int>(x));
+    } else {
+      return static_cast<Dst>(static_cast<int>(x));
+    }
+  } else {
+    return static_cast<Dst>(x);
+  }
 }
 
 } // namespace tl

@@ -152,14 +152,14 @@ def _maybe_profile(kernel_script, ref_script):
     DEFAULT_CASES,
     ids=[_fmt(*c) for c in DEFAULT_CASES],
 )
-def test_matmul(m, n, k, with_roller=False):
+def test_matmul(m, n, k):
     """Run benchmark_matmul and verify results.
 
     Usage:
         pytest test_benchmark_matmul.py::test_matmul[M4096_N4096_K4096] -v -s
         pytest test_benchmark_matmul.py -v -s
     """
-    result = benchmark_matmul.matmul(m, n, k, with_roller)
+    result = benchmark_matmul.matmul(m, n, k)
     assert result.latency > 0, "Autotune returned zero/negative latency"
     assert result.config is not None, "Autotune returned no config"
 
@@ -173,7 +173,7 @@ def test_matmul(m, n, k, with_roller=False):
         {_pc_inject}
         A = torch.randn({m}, {k}, device='cuda', dtype=torch.float16)
         B = torch.randn({n}, {k}, device='cuda', dtype=torch.float16)
-        kernel = benchmark_matmul.matmul({m}, {n}, {k}, False, **{_safe_config_repr(_config_no_pc)})
+        kernel = benchmark_matmul.matmul({m}, {n}, {k}, **{_safe_config_repr(_config_no_pc)})
         def run():
             kernel(A, B)
             torch.cuda.synchronize()
@@ -217,7 +217,7 @@ def test_matmul(m, n, k, with_roller=False):
     ids=[_fmt(*c) for c in DEFAULT_CASES],
 )
 @pytest.mark.skip(reason="Skipping intrinsic")
-def test_matmul_intrinsic(m, n, k, with_roller=False):
+def test_matmul_intrinsic(m, n, k):
     """Run benchmark_matmul_intrinsic and verify results.
 
     Usage:
@@ -226,7 +226,7 @@ def test_matmul_intrinsic(m, n, k, with_roller=False):
     in_dtype = T.float16
     out_dtype = T.float16
     accum_dtype = T.float32
-    result = benchmark_matmul_intrinsic.matmul(m, n, k, in_dtype, out_dtype, accum_dtype, with_roller)
+    result = benchmark_matmul_intrinsic.matmul(m, n, k, in_dtype, out_dtype, accum_dtype)
     assert result.latency > 0, "Autotune returned zero/negative latency"
     assert result.config is not None, "Autotune returned no config"
 
@@ -240,7 +240,7 @@ def test_matmul_intrinsic(m, n, k, with_roller=False):
         {_pc_inject}
         A = torch.randn({m}, {k}, device='cuda', dtype=torch.float16)
         B = torch.randn({n}, {k}, device='cuda', dtype=torch.float16)
-        kernel = benchmark_matmul_intrinsic.matmul({m}, {n}, {k}, T.float16, T.float16, T.float32, False, **{_safe_config_repr(_config_no_pc)})
+        kernel = benchmark_matmul_intrinsic.matmul({m}, {n}, {k}, T.float16, T.float16, T.float32, **{_safe_config_repr(_config_no_pc)})
         def run():
             kernel(A, B)
             torch.cuda.synchronize()
@@ -357,7 +357,7 @@ def test_matmul_sp(m, n, k, accum_dtype="float"):
     DEFAULT_CASES,
     ids=[_fmt(*c) for c in DEFAULT_CASES],
 )
-def test_matmul_rs(m, n, k, with_roller=False):
+def test_matmul_rs(m, n, k):
     """Run benchmark_matmul_rs and verify results.
 
     matmul_rs loads A into register (fragment) before MMA (register source),
@@ -367,7 +367,7 @@ def test_matmul_rs(m, n, k, with_roller=False):
     Usage:
         pytest test_benchmark_matmul.py::test_matmul_rs[M4096_N4096_K4096] -v -s
     """
-    result = benchmark_matmul_rs.matmul(m, n, k, with_roller)
+    result = benchmark_matmul_rs.matmul(m, n, k)
     assert result.latency > 0, "Autotune returned zero/negative latency"
     assert result.config is not None, "Autotune returned no config"
 
@@ -381,7 +381,7 @@ def test_matmul_rs(m, n, k, with_roller=False):
         {_pc_inject}
         A = torch.randn({k}, {m}, device='cuda', dtype=torch.float16)
         B = torch.randn({k}, {n}, device='cuda', dtype=torch.float16)
-        kernel = benchmark_matmul_rs.matmul({m}, {n}, {k}, False, T.float16, T.float16, T.float32, **{_safe_config_repr(_config_no_pc)})
+        kernel = benchmark_matmul_rs.matmul({m}, {n}, {k}, T.float16, T.float16, T.float32, **{_safe_config_repr(_config_no_pc)})
         def run():
             kernel(A, B)
             torch.cuda.synchronize()
@@ -424,7 +424,7 @@ def test_matmul_rs(m, n, k, with_roller=False):
     DEFAULT_CASES,
     ids=[_fmt(*c) for c in DEFAULT_CASES],
 )
-def test_matmul_sr(m, n, k, with_roller=False):
+def test_matmul_sr(m, n, k):
     """Run benchmark_matmul_sr and verify results.
 
     matmul_sr loads B into register (fragment) before MMA (register source),
@@ -434,7 +434,7 @@ def test_matmul_sr(m, n, k, with_roller=False):
     Usage:
         pytest test_benchmark_matmul.py::test_matmul_sr[M4096_N4096_K4096] -v -s
     """
-    result = benchmark_matmul_sr.matmul(m, n, k, with_roller)
+    result = benchmark_matmul_sr.matmul(m, n, k)
     assert result.latency > 0, "Autotune returned zero/negative latency"
     assert result.config is not None, "Autotune returned no config"
 
@@ -448,7 +448,7 @@ def test_matmul_sr(m, n, k, with_roller=False):
         {_pc_inject}
         A = torch.randn({m}, {k}, device='cuda', dtype=torch.float16)
         B = torch.randn({n}, {k}, device='cuda', dtype=torch.float16)
-        kernel = benchmark_matmul_sr.matmul({m}, {n}, {k}, False, **{_safe_config_repr(_config_no_pc)})
+        kernel = benchmark_matmul_sr.matmul({m}, {n}, {k}, **{_safe_config_repr(_config_no_pc)})
         def run():
             kernel(A, B)
             torch.cuda.synchronize()
