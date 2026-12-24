@@ -21,25 +21,17 @@ TL_DEVICE void cp_async_gs(void const *const smem_addr,
                            void const *global_ptr) {
   static_assert(N == 16 || N == 8 || N == 4);
   unsigned int addr = smem_ptr_to_uint(smem_addr);
-  if constexpr (N == 16) {
-    asm volatile(
+  // Use .ca across all transfer sizes so PPU TIX consistently lowers async
+  // copies to kp1 (L2+LLC) instead of kp2 (.cg), which bypasses L2 and
+  // saturates LLC bandwidth on async copy pipelines.
+  asm volatile(
 #if TL_ENABLE_L2_PREFETCH
-        "ppu.cp.async.cg.shared.global.L2::128B [%0], [%1], %2;"
+      "ppu.cp.async.ca.shared.global.L2::128B [%0], [%1], %2;"
 #else
-        "ppu.cp.async.cg.shared.global [%0], [%1], %2;"
+      "ppu.cp.async.ca.shared.global [%0], [%1], %2;"
 #endif
-        ::"r"(addr),
-        "l"((void const *)(global_ptr)), "n"(N));
-  } else {
-    asm volatile(
-#if TL_ENABLE_L2_PREFETCH
-        "ppu.cp.async.ca.shared.global.L2::128B [%0], [%1], %2;"
-#else
-        "ppu.cp.async.ca.shared.global [%0], [%1], %2;"
-#endif
-        ::"r"(addr),
-        "l"((void const *)(global_ptr)), "n"(N));
-  }
+      ::"r"(addr),
+      "l"((void const *)(global_ptr)), "n"(N));
 }
 
 template <int N>
@@ -48,25 +40,14 @@ TL_DEVICE void cp_async_gs_conditional(void const *const smem_addr,
   static_assert(N == 16 || N == 8 || N == 4);
   int bytes = cond ? N : 0;
   unsigned int addr = smem_ptr_to_uint(smem_addr);
-  if constexpr (N == 16) {
-    asm volatile(
+  asm volatile(
 #if TL_ENABLE_L2_PREFETCH
-        "ppu.cp.async.cg.shared.global.L2::128B [%0], [%1], %2, %3;"
+      "ppu.cp.async.ca.shared.global.L2::128B [%0], [%1], %2, %3;"
 #else
-        "ppu.cp.async.cg.shared.global [%0], [%1], %2, %3;"
+      "ppu.cp.async.ca.shared.global [%0], [%1], %2, %3;"
 #endif
-        ::"r"(addr),
-        "l"((void const *)(global_ptr)), "n"(N), "r"(bytes));
-  } else {
-    asm volatile(
-#if TL_ENABLE_L2_PREFETCH
-        "ppu.cp.async.ca.shared.global.L2::128B [%0], [%1], %2, %3;"
-#else
-        "ppu.cp.async.ca.shared.global [%0], [%1], %2, %3;"
-#endif
-        ::"r"(addr),
-        "l"((void const *)(global_ptr)), "n"(N), "r"(bytes));
-  }
+      ::"r"(addr),
+      "l"((void const *)(global_ptr)), "n"(N), "r"(bytes));
 }
 
 // Global memory load intrinsics with explicit vector widths
