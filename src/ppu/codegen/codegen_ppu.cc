@@ -5263,7 +5263,8 @@ void CodeGenTileLangPPU::VisitExpr_(const ShuffleNode *op,
   // passes raw rvalue expressions like `(tl_pack_int4x4(...))` directly to
   // PrintVecElemLoad (illegal `&` on rvalue), subscripts multi-vector sources
   // with `vec[i]`, and emits undeclared `make_<carrier>(...)` for lanes > 4.
-  // Bind every packed 4-bit vector source to an SSA lvalue first, extract
+  // Bind every referenced packed 4-bit vector source and non-trivial scalar
+  // source to a fresh local lvalue first, extract
   // lanes through PrintVecElemLoad, and assemble wide results via a temporary.
   auto is_packed_int4_vec = [](DataType dt) {
     return (dt.is_int() || dt.is_uint()) && dt.bits() == 4 && dt.lanes() > 1;
@@ -5276,18 +5277,43 @@ void CodeGenTileLangPPU::VisitExpr_(const ShuffleNode *op,
     }
   }
   if (has_packed_int4_vec_src || is_packed_int4_vec(t)) {
+    auto is_used = [&](int start, int len) {
+      for (const PrimExpr &idx : op->indices) {
+        if (const auto *imm = idx.as<IntImmNode>();
+            imm && imm->value >= start && imm->value < start + len) {
+          return true;
+        }
+      }
+      return false;
+    };
+    auto emit_fresh_local = [&](const PrimExpr &expr, bool skip_imm) {
+      if (expr.as<VarNode>() || (skip_imm && expr.as<IntImmNode>())) {
+        return PrintExpr(expr);
+      }
+      std::string val = PrintExpr(expr);
+      std::string id = name_supply_->FreshName("_");
+      this->PrintIndent();
+      this->PrintType(expr.dtype(), stream);
+      stream << ' ' << id << " = " << val << ";\n";
+      return id;
+    };
     std::vector<std::string> concat_vec;
+    int offset = 0;
     for (const PrimExpr &vec : op->vectors) {
-      if (vec.dtype().lanes() == 1) {
-        concat_vec.push_back(PrintExpr(vec));
+      int vlanes = vec.dtype().lanes();
+      if (!is_used(offset, vlanes)) {
+        concat_vec.resize(concat_vec.size() + vlanes);
+      } else if (vlanes == 1) {
+        concat_vec.push_back(emit_fresh_local(vec, true));
       } else {
-        std::string vec_id = SSAGetID(PrintExpr(vec), vec.dtype());
-        for (int j = 0; j < vec.dtype().lanes(); ++j) {
+        std::string vec_id = emit_fresh_local(vec, false);
+        for (int j = 0; j < vlanes; ++j) {
           std::ostringstream s;
           PrintVecElemLoad(vec_id, vec.dtype(), j, s);
           concat_vec.push_back(s.str());
         }
       }
+      offset += vlanes;
     }
     auto get_index = [&](const PrimExpr &idx) -> int64_t {
       ICHECK(idx->IsInstance<IntImmNode>())

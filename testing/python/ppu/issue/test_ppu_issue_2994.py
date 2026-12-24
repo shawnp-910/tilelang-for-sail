@@ -780,5 +780,50 @@ def test_packed_int4_shuffle_on_rvalue_compiles(dtype, lanes, case):
         assert _generated_call_count(source, helper) == 2
 
 
+def _compile_ppu_tir(name, buffers, body):
+    func = tirx.PrimFunc([b.data for b in buffers], body, buffer_map={b.data: b for b in buffers})
+    func = func.with_attr("global_symbol", name).with_attr("calling_conv", tvm.ir.CallingConv.DEVICE_KERNEL_LAUNCH)
+    return tvm.get_global_func("target.build.tilelang_ppu")(tvm.IRModule({name: func}), tvm.target.Target(_PPU_TARGET())).inspect_source()
+
+
+@tilelang.testing.requires_ppu
+@pytest.mark.parametrize("dtype", ["int4", "uint4"])
+@pytest.mark.parametrize("lanes", [2, 4])
+def test_packed_int4_shuffle_reloads_after_intervening_store(dtype, lanes):
+    buf = tirx.decl_buffer((lanes,), dtype=dtype, name="buf")
+    unused_buf = tirx.decl_buffer((lanes,), dtype=dtype, name="unused_buf")
+    out_buf = tirx.decl_buffer((2,), dtype="int32", name="out")
+    idx = [tirx.Ramp(tirx.const(0, "int32"), tirx.const(1, "int32"), lanes)]
+    extract = tirx.Cast("int32", tirx.Shuffle([tirx.BufferLoad(buf, idx), tirx.BufferLoad(unused_buf, idx)], [1]))
+    stmts = [
+        tirx.BufferStore(out_buf, extract, [tirx.const(0, "int32")]),
+        tirx.BufferStore(buf, tirx.Broadcast(tirx.const(5, dtype), lanes), idx),
+        tirx.BufferStore(out_buf, extract, [tirx.const(1, "int32")]),
+    ]
+    src = _compile_ppu_tir(f"packed_{dtype}_x{lanes}_shuf_reload", [buf, unused_buf, out_buf], tirx.SeqStmt(stmts))
+    carrier = ("uint" if dtype == "uint4" else "int") + ("8_t" if lanes == 2 else "16_t")
+    assert sum(f"({carrier}*)buf)" in line and "= *(" in line for line in src.splitlines()) == 2
+    assert f"({carrier}*)unused_buf)" not in src
+
+
+@tilelang.testing.requires_ppu
+@pytest.mark.parametrize("dtype", ["int4", "uint4"])
+def test_packed_int4_shuffle_effectful_scalar_single_eval_and_no_merge(dtype):
+    out_buf = tirx.decl_buffer((2,), dtype=dtype, name="output")
+    idx = [tirx.Ramp(tirx.const(0, "int32"), tirx.const(1, "int32"), 2)]
+    rng_args = [tirx.const(42, "uint64"), tirx.const(0, "uint64"), tirx.const(0, "uint64"), tirx.StringImm("acrandStatePhilox4_32_10_t")]
+    rng_init = tirx.Evaluate(tirx.Call("void", tvm.ir.Op.get("tl.rng_init"), rng_args))
+
+    def rng():
+        return tirx.Cast(dtype, tirx.Call("uint32", tvm.ir.Op.get("tl.rng_rand"), []))
+
+    dup_store = tirx.BufferStore(out_buf, tirx.Shuffle([rng(), rng()], [0, 0]), idx)
+    two_store = tirx.BufferStore(out_buf, tirx.Shuffle([rng(), rng()], [0, 1]), idx)
+    src_dup = _compile_ppu_tir(f"p_{dtype}_dup", [out_buf], tirx.SeqStmt([rng_init, dup_store]))
+    src_two = _compile_ppu_tir(f"p_{dtype}_two", [out_buf], tirx.SeqStmt([rng_init, two_store]))
+    assert _generated_call_count(src_dup, "acrand") == 1
+    assert _generated_call_count(src_two, "acrand") == 2
+
+
 if __name__ == "__main__":
     tilelang.testing.main()
