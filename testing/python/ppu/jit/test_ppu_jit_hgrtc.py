@@ -311,11 +311,9 @@ def test_hgrtc_dynamic_shape():
 
 
 def check_hopper():
-    if not torch.cuda.is_available():
-        return False
-    props = torch.cuda.get_device_properties(0)
-    compute_capability = props.major, props.minor
-    return compute_capability == (9, 0)
+    """PPU counterpart of the upstream Hopper probe: there is no compute capability 9.0 here, and
+    T.im2col lowers to the SIMT fallback on every PPU arch, which PPU computes correctly."""
+    return tilelang.testing.requires_ppu.compile_time_check() and tilelang.testing.requires_ppu.run_time_check()
 
 
 def convolution_im2col(N, C, H, W, F, K, S, D, P, block_M, block_N, block_K, num_stages, threads, dtype=T.float16, accum_dtype=T.float32):
@@ -493,6 +491,30 @@ def test_hgrtc_pdl():
     tilelang.testing.torch_assert_close(c, ref_c, atol=1e-5, rtol=1e-5)
 
     print("pdl test passed!")
+
+
+def _make_add_constant_kernel(value):
+    @T.prim_func
+    def main(A: T.Tensor((128,), T.float32), B: T.Tensor((128,), T.float32)):
+        with T.Kernel(1, threads=128) as bx:
+            for tx in T.Parallel(128):
+                B[bx * 128 + tx] = A[bx * 128 + tx] + value
+
+    return main
+
+
+@tilelang.testing.requires_ppu
+def test_hgrtc_kernel_handles_are_isolated_between_adapters():
+    first_kernel = tilelang.compile(_make_add_constant_kernel(1.0), out_idx=-1, execution_backend="hgrtc")
+    x = torch.zeros(128, device="cuda", dtype=torch.float32)
+
+    first_result_before = first_kernel(x)
+    second_kernel = tilelang.compile(_make_add_constant_kernel(5.0), out_idx=-1, execution_backend="hgrtc")
+
+    assert first_kernel.adapter.kernels is not second_kernel.adapter.kernels
+    torch.testing.assert_close(first_result_before, torch.ones_like(x))
+    torch.testing.assert_close(first_kernel(x), torch.ones_like(x))
+    torch.testing.assert_close(second_kernel(x), torch.full_like(x, 5.0))
 
 
 if __name__ == "__main__":

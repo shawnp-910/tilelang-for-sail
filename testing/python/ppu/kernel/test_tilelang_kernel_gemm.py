@@ -206,7 +206,9 @@ def test_gemm_f16f16f16_nt():
     )
 
 
-@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+# A non-transposed at k32 is wired on both PPU generations, so this one runs on PPU 1.0
+# too; only the transposed-A variant below is PPU 1.5-only (actualize rejects k_dim 32 there).
+@tilelang.testing.requires_ppu
 def test_gemm_i8i8i32_nt():
     run_gemm(512, 1024, 768, False, True, T.int8, T.int8, T.int32, 128, 128, 64)
 

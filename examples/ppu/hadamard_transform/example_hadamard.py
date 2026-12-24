@@ -5,8 +5,6 @@ from tilelang.ppu.intrinsics import make_mma_swizzle_layout
 import math
 import argparse
 import torch
-from torch.nn import functional as F
-import scipy
 
 
 def is_pow_of_2(n):
@@ -122,17 +120,28 @@ def hadamard(A, n, dtype):
 
 
 def ref_program(x: torch.Tensor):
+    """Compute a matrix-free float64 Hadamard reference."""
     assert x.ndim == 2
     dim = x.shape[-1]
     assert is_pow_of_2(dim)
-    return F.linear(x, torch.tensor(scipy.linalg.hadamard(dim, dtype=float), dtype=x.dtype, device=x.device))
+    # Compute a matrix-free float64 reference. Materializing the 32768-square
+    # Hadamard matrix would require 8 GiB before accounting for the matmul.
+    result = x.double()
+    half = 1
+    while half < dim:
+        pairs = result.reshape(*x.shape[:-1], -1, 2, half)
+        left = pairs[..., 0, :]
+        right = pairs[..., 1, :]
+        result = torch.cat((left + right, left - right), dim=-1)
+        half *= 2
+    return result.reshape_as(x).to(x.dtype)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--batch", type=int, default=64, help="Batch size")
     parser.add_argument("--dim", type=int, default=32768, help="Dimension")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     B, D = args.batch, args.dim
     x = torch.randn((B, D), device="cuda")

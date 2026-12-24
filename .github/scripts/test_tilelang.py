@@ -1089,6 +1089,9 @@ def main(argv: list[str] | None = None) -> int:
         "norm",
         "seer_attention",
         "topk",
+        "blocksparse_gemm",
+        "fusedmoe",
+        "gemm_fp8",
     ]
     EXAMPLE_PREFIX = "examples"
 
