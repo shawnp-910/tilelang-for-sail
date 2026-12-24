@@ -211,7 +211,7 @@ class _FakeTensor:
 
 def _mock_ppu_torch_execution(monkeypatch):
     state = {"current": 0, "in_raw_stream": False}
-    observed = {"calls": []}
+    observed = {"calls": [], "stream": 456}
 
     @contextmanager
     def device_context(device):
@@ -225,7 +225,7 @@ def _mock_ppu_torch_execution(monkeypatch):
 
     def current_stream(device):
         observed["stream_device"] = device
-        return SimpleNamespace(cuda_stream=456)
+        return SimpleNamespace(cuda_stream=observed["stream"])
 
     @contextmanager
     def raw_stream(device, stream):
@@ -239,6 +239,9 @@ def _mock_ppu_torch_execution(monkeypatch):
             state["in_raw_stream"] = previous
 
     monkeypatch.setattr(torch, "Tensor", _FakeTensor)
+    monkeypatch.setattr(
+        TVMFFIKernelAdapter, "get_current_stream_functor", staticmethod(lambda device: lambda: current_stream(device).cuda_stream)
+    )
     monkeypatch.setattr(torch.cuda, "current_device", lambda: state["current"])
     monkeypatch.setattr(torch.cuda, "current_stream", current_stream)
     monkeypatch.setattr(torch.cuda, "device", device_context)
@@ -288,6 +291,16 @@ def test_tvm_ffi_ppu_binds_stream_and_restores_device(monkeypatch):
     assert observed["raw_stream"] == 456
     assert observed["stream_device"] == torch.device("cuda:1")
     assert state == {"current": 0, "in_raw_stream": False}
+
+    # Reusing a binding must read the new stream and switch to the actual input device.
+    for index, stream in ((1, 789), (0, 123), (1, 234)):
+        observed["stream"] = stream
+        inputs = [_FakeTensor(f"cuda:{index}") for _ in range(2)]
+        assert func(*inputs) == []
+        assert observed["calls"][-1] == (index, True, 2)
+        assert observed["raw_device"] == (adapter.target.get_target_device_type(), index)
+        assert observed["raw_stream"] == stream
+        assert state == {"current": 0, "in_raw_stream": False}
 
 
 def test_tvm_ffi_ppu_callee_allocated_output_binds_stream_and_restores_device(monkeypatch):

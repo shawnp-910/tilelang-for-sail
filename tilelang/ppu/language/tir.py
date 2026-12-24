@@ -11,6 +11,8 @@ from tilelang.language.tir.ir import _dtype_forward
 
 __all__ = [
     "ppu_aiu_load",
+    "ppu_shared_load_bulk_b32x4",
+    "ppu_shared_store_bulk_b32x4",
     "ptx_ldmatrix",
     "ptx_mma",
     "ptx_mma_sp",
@@ -172,6 +174,24 @@ def tix_ldmatrix_swzl(trans, num, src_access_ptr, dst_access_ptr, swzl_mode, tra
         swzl_mode,
         trans_block,
     )
+
+
+def ppu_shared_load_bulk_b32x4(src_access_ptr):
+    """Load four uint32 words per lane from one warp-uniform shared base.
+
+    All 32 lanes must execute the instruction. Pass a read pointer spanning
+    the 512-byte region written by ppu_shared_store_bulk_b32x4.
+    """
+    return tirx.call_extern("uint32x4", "__ppukernel_shared_load_bulk_b32x4", src_access_ptr)
+
+
+def ppu_shared_store_bulk_b32x4(dst_access_ptr, value):
+    """Store a uint32x4 per lane at a warp-uniform shared base.
+
+    All 32 lanes must participate. The write pointer must span 512 bytes.
+    Synchronize the communicating warps before loading the stored fragments.
+    """
+    return tirx.call_extern("void", "__ppukernel_shared_store_bulk_b32x4", dst_access_ptr, value)
 
 
 def ppu_aiu_load(

@@ -54,10 +54,11 @@ TL_DEVICE void tix_ldmatrix_x4(void const *const smem_ptr,
 #endif
 }
 
-TL_DEVICE void tix_ldmatrix_swzl_x4(void const *const smem_ptr,
-                                    void *const local_ptr, uint32_t mode,
-                                    bool trans_block) {
-  uint32_t smem_int_ptr = smem_ptr_to_uint(smem_ptr) / 16;
+TL_DEVICE void tix_ldmatrix_swzl_x4_offset(void const *const smem_ptr,
+                                           uint32_t offset16,
+                                           void *const local_ptr, uint32_t mode,
+                                           bool trans_block) {
+  uint32_t smem_int_ptr = smem_ptr_to_uint(smem_ptr) / 16 + offset16;
   int32_t *value = reinterpret_cast<int32_t *>(local_ptr);
   if (!trans_block) {
     asm volatile("ppu.tc02.ldmatrix.swzl.sync.bulk.tensor.m8n8.x4.shared.b16 "
@@ -72,6 +73,12 @@ TL_DEVICE void tix_ldmatrix_swzl_x4(void const *const smem_ptr,
                    "=r"(value[3])
                  : "r"(smem_int_ptr), "r"(64 - mode * 32), "r"(mode));
   }
+}
+
+TL_DEVICE void tix_ldmatrix_swzl_x4(void const *const smem_ptr,
+                                    void *const local_ptr, uint32_t mode,
+                                    bool trans_block) {
+  tix_ldmatrix_swzl_x4_offset(smem_ptr, 0, local_ptr, mode, trans_block);
 }
 
 TL_DEVICE void tix_ldmatrix_x1_trans(void const *const smem_ptr,
@@ -144,10 +151,12 @@ TL_DEVICE void tix_ldmatrix_x4_trans_ppu(void const *const smem_ptr,
 #endif
 }
 
-TL_DEVICE void tix_ldmatrix_swzl_x4_trans(void const *const smem_ptr,
-                                          void *const local_ptr, uint32_t mode,
-                                          bool trans_block) {
-  uint32_t smem_int_ptr = smem_ptr_to_uint(smem_ptr) / 16;
+TL_DEVICE void tix_ldmatrix_swzl_x4_trans_offset(void const *const smem_ptr,
+                                                 uint32_t offset16,
+                                                 void *const local_ptr,
+                                                 uint32_t mode,
+                                                 bool trans_block) {
+  uint32_t smem_int_ptr = smem_ptr_to_uint(smem_ptr) / 16 + offset16;
   int32_t *value = reinterpret_cast<int32_t *>(local_ptr);
   if (!trans_block) {
     asm volatile("ppu.tc02.ldmatrix.swzl.sync.bulk.tensor.m8n8.x4.trans.shared."
@@ -162,6 +171,12 @@ TL_DEVICE void tix_ldmatrix_swzl_x4_trans(void const *const smem_ptr,
                    "=r"(value[3])
                  : "r"(smem_int_ptr), "r"(64 - mode * 32), "r"(mode));
   }
+}
+
+TL_DEVICE void tix_ldmatrix_swzl_x4_trans(void const *const smem_ptr,
+                                          void *const local_ptr, uint32_t mode,
+                                          bool trans_block) {
+  tix_ldmatrix_swzl_x4_trans_offset(smem_ptr, 0, local_ptr, mode, trans_block);
 }
 
 // PPU0015: 8-bit transposed loads at m16n16 granularity.

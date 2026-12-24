@@ -1,0 +1,144 @@
+"""Numerical tests for sparse MLA using dense PyTorch attention on selected rows."""
+
+import pytest
+import torch
+
+import tilelang.testing
+
+
+def _rotate(x, cos, sin):
+    even, odd = x[..., 448::2], x[..., 449::2]
+    rotated = torch.stack((cos * even - sin * odd, sin * even + cos * odd), dim=-1)
+    return torch.cat((x[..., :448], rotated.flatten(-2)), dim=-1)
+
+
+def _reference(q, kv, idx, sink, cs, pos, scale):
+    m = q.size(0)
+    logical = q.reshape(m, 32, 64, 16).transpose(1, 2).reshape(m, 64, 512)
+    rows = torch.where((pos >= 0) & (pos < cs.size(0)), pos, 0)
+    cos, sin = cs[rows.long(), None, :64].chunk(2, dim=-1)
+    query = _rotate(logical.float(), cos, sin).to(q.dtype).float()
+    valid = (idx >= 0) & (idx < kv.size(0))
+    selected = kv[torch.where(valid, idx, 0).long()].float().masked_fill(~valid[:, :, None], 0.0)
+    logits = (query @ selected.transpose(1, 2)) * scale
+    logits.masked_fill_(~valid[:, None, :], -torch.inf)
+    with_sink = torch.cat((logits, sink[None, :, None].expand(m, -1, -1)), -1)
+    values = with_sink.softmax(-1)[..., :-1] @ selected
+    result = _rotate(values, cos, -sin)
+    return result.reshape(m, 8, 8, 16, 32).transpose(2, 3).reshape(m, 8, 4096)
+
+
+def _inputs(m, n, topk):
+    torch.manual_seed(123)
+    device = "cuda"
+    # Leave padding between queries and between rows of the RoPE table.
+    q = torch.randn(m, 65, 512, device=device, dtype=torch.bfloat16).mul_(0.25)[:, :64]
+    kv = torch.randn(n, 512, device=device, dtype=q.dtype) * 0.25
+    idx = torch.randint(n, (m, topk), device=device, dtype=torch.int32)
+    sink = torch.linspace(-1.0, 1.0, 64, device=device)
+    angles = torch.randn(m, 32, device=device)
+    cs = torch.cat((angles.cos(), angles.sin(), angles), dim=1)[:, :64]
+    pos = torch.arange(m, device=device, dtype=torch.int32)
+    pos[1], pos[2] = -1, m
+    return q, kv, idx, sink, cs, pos
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+@pytest.mark.parametrize(
+    "topk,enable_fp8",
+    [(65, False), (192, False), (640, False), (128, True), (448, True), (576, True), (640, True), (704, True), (768, True), (1409, True)],
+)
+def test_sparse_mla(topk, enable_fp8):
+    from ppu_example_sparse_mla import prefill_fused_fp8
+
+    q, kv, idx, sink, cs, pos = _inputs(7, 193, topk)
+    idx[0, :] = -1
+    idx[1, :] = 2
+    idx[2, 1::3] = kv.size(0)
+    idx[3, :-1] = -1
+    # Exercise a late peak after recycling multiple KV buffers.
+    q[4].fill_(1.0)
+    kv[-1].fill_(1.0)
+    idx[4, :-1] = 0
+    idx[4, -1] = kv.size(0) - 1
+    if enable_fp8 and 576 <= topk <= 768:
+        # Start with a large logit in the first tile, then force a second
+        # peak in a late tile to exercise the single-tile retry.
+        kv[-2].fill_(0.5)
+        idx[4, 0] = kv.size(0) - 2
+    if not enable_fp8 and topk in (65, 192, 640):
+        # Invalid indices must never multiply zero by a NaN from a clamped row.
+        idx[idx == 0] = 1
+        kv[0].fill_(float("nan"))
+    scale = 0.05
+    ref = _reference(q, kv, idx, sink, cs, pos, scale)
+    out = q.new_empty((7, 8, 4096), dtype=torch.float8_e4m3fn)
+    scales = sink.new_empty((7, 8, 1))
+    y, sf = prefill_fused_fp8(q, kv, idx, sink, cs, pos, scale, out=(out, scales), enable_fp8=enable_fp8)
+    assert y is out and sf is scales
+    actual = y.float() * sf
+    assert torch.isfinite(actual).all() and (sf > 0).all()
+    assert actual[0].count_nonzero() == 0
+    # The dense reference keeps unquantized probabilities, values and output.
+    err = (actual - ref).flatten(1).norm(dim=1) / ref.flatten(1).norm(dim=1).clamp_min(1e-12)
+    assert err.max() < (0.08 if enable_fp8 and topk <= 768 else 0.04), err.tolist()
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+def test_sparse_mla_broadcast_and_empty():
+    from ppu_example_sparse_mla import prefill_fused_fp8
+
+    q, kv, idx, sink, cs, pos = _inputs(5, 64, 128)
+    q = q[:1].expand_as(q)
+    kv.zero_()
+    for keys, ids in ((kv, idx), (kv[:0], idx), (kv, idx[:, :0])):
+        y, sf = prefill_fused_fp8(q, keys, ids, sink, cs, pos, chunk=3, enable_fp8=True)
+        assert y.float().count_nonzero() == 0
+        torch.testing.assert_close(sf, torch.full_like(sf, 1e-12 / 448), atol=0, rtol=1e-5)
+    y, sf = prefill_fused_fp8(q[:0], kv, idx[:0], sink, cs, pos[:0])
+    assert y.shape == (0, 8, 4096) and sf.shape == (0, 8, 1)
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+def test_sparse_mla_wide_gather():
+    from ppu_example_sparse_mla import prefill_fused_fp8
+
+    q, kv, idx, sink, cs, pos = _inputs(256, 524288, 640)
+    idx[0, ::3] = -1
+    idx[1, ::4] = kv.size(0)
+    idx[2, -1] = kv.size(0) - 1
+    y, sf = prefill_fused_fp8(q, kv, idx, sink, cs, pos)
+    ref = _reference(q[:4], kv, idx[:4], sink, cs, pos[:4], 512**-0.5)
+    err = (y[:4].float() * sf[:4] - ref).flatten(1).norm(dim=1) / ref.flatten(1).norm(dim=1)
+    assert err.max() < 0.04, err.tolist()
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+@pytest.mark.parametrize("topk", [576, 640, 704, 768])
+def test_sparse_mla_paired_rescale(topk):
+    from ppu_example_sparse_mla import prefill_fused_fp8
+
+    # One launch includes both ordinary and large initial logits. Cover a final
+    # pair and a final single tile with a maximum in the last physical tile.
+    q, kv, idx, sink, cs, pos = _inputs(2048, 1024, topk)
+    kv[-2].fill_(0.5)
+    kv[-1].fill_(1.0)
+    idx[:4].remainder_(kv.size(0) - 2)
+    q[:3].fill_(1.0)
+    idx[:3, 0] = kv.size(0) - 2
+    idx[0, -1] = kv.size(0) - 1
+    idx[1, 1::2] = -1
+    # The last logical tile ends at the midpoint rounded down to a
+    # complete tile. For 704/768 it reuses the first index slots.
+    last = (topk // 128) * 64 - 1
+    idx[2, last] = kv.size(0) - 1
+    idx[3, :] = -1
+    idx[3, last] = 1
+    y, sf = prefill_fused_fp8(q, kv, idx, sink, cs, pos, enable_fp8=True)
+    ref = _reference(q[:4], kv, idx[:4], sink, cs, pos[:4], 512**-0.5)
+    err = (y[:4].float() * sf[:4] - ref).flatten(1).norm(dim=1) / ref.flatten(1).norm(dim=1)
+    assert err.max() < 0.08, err.tolist()

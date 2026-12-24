@@ -1,0 +1,1342 @@
+"""Sparse MLA prefill with fused RoPE, attention sink and grouped FP8 output on PPU 1.5.
+
+Each query uses eight warps. For BF16 QK, each warp pair splits D512
+into two D256 dot products for 16 heads. The optional E4M3 path splits
+keys instead. For PV, each warp owns 64 columns across all heads and
+keeps its FP32 output local until quantization.
+"""
+
+import math
+from functools import lru_cache
+
+import tilelang
+import tilelang.ppu.language as T
+import torch
+
+# All launches tile exactly; the sparse KV loads explicitly clamp both bounds.
+CFG = {
+    "tl.disable_safe_memory_legalize": True,
+    "tl.enable_fast_math": True,
+    "tl.disable_thread_storage_sync": True,
+}
+FLAGS = ["-mllvm", "-ppu-max-vreg-count=256", "-mllvm", "-ppu-force-warpage=true"]
+
+
+@T.macro
+def ldm(src, si, dst, di, trans, block):
+    T.tix_ldmatrix_swzl(
+        T.bool(trans),
+        4,
+        T.access_ptr(src[si], "r", extent=8),
+        T.access_ptr(dst[di], "w", extent=8),
+        0,
+        T.bool(block),
+    )
+
+
+@T.macro
+def mma(a, ai, b, bi, c, ci):
+    T.ptx_mma(
+        "float32",
+        "m16n16k16",
+        "row",
+        "col",
+        "bf16",
+        "bf16",
+        "fp32",
+        a.data,
+        ai,
+        b.data,
+        bi,
+        c.data,
+        ci,
+        T.bool(False),
+    )
+
+
+@T.macro
+def copy8(dst, di, src):
+    T.ptx_cp_async(T.access_ptr(dst[di], "w", extent=8), T.access_ptr(src, "r", extent=8), 8)
+
+
+@T.macro
+def finish_fp8(o, fp, Out, Sf, m, x, w, column_tile, lane, bar, kv_scale, fp8_pv):
+    # Lanes with matching low bits normalize one group of eight heads.
+    if w < 2:
+        h = w * 32 + lane % 4 * 8 + lane // 4
+        total = fp[h] + fp[64 + h]
+        fp[192 + h] = T.if_then_else(
+            total == 0.0,
+            0.0,
+            kv_scale / (total + T.exp2(T.max(fp[320 + h] * 1.4426950408889634, -1e37) - fp[192 + h])),
+        )
+    # Each warp owns two 32-channel strips separated by 256 channels.
+    # Only the last 64 channels need inverse RoPE. The two
+    # warps handling it can work concurrently with the normalization above.
+    if column_tile == 3:
+        for g in T.unroll(8, explicit=True):
+            for j in T.unroll(4, explicit=True):
+                base = g // 2 * 32 + 16 + g % 2 * 2
+                i = base + (j // 2 * 8 + j % 2 if fp8_pv else j * 4)
+                col = w % 2 * 16 + (j // 2 * 8 + lane % 4 * 2 + j % 2 if fp8_pv else j * 4 + lane % 4)
+                delta = 4 if fp8_pv else 1
+                e = o[i] * fp[256 + col] + o[i + delta] * fp[288 + col]
+                o[i + delta] = o[i + delta] * fp[256 + col] - o[i] * fp[288 + col]
+                o[i] = e
+    T.sync_threads(bar, 256)
+    am = T.alloc_local((8,), "float32")
+    T.clear(am)
+    for g in T.unroll(8, explicit=True):
+        for j in T.unroll(8, explicit=True):
+            i = g // 2 * 32 + j * 4 + g % 2 * 2
+            am[g] = T.max(am[g], T.max(T.abs(o[i]), T.abs(o[i + 1])))
+    # Butterfly selects one head group per lane before reducing the eight rows.
+    for g in T.unroll(2, explicit=True):
+        for i in T.unroll(2, explicit=True):
+            k = g * 4 + i * 2
+            keep = T.if_then_else(lane % 2 == 0, am[k], am[k + 1])
+            send = T.if_then_else(lane % 2 == 0, am[k + 1], am[k])
+            am[k] = T.max(keep, T.shfl_xor(send, 1))
+        keep2 = T.if_then_else(lane % 4 < 2, am[g * 4], am[g * 4 + 2])
+        send2 = T.if_then_else(lane % 4 < 2, am[g * 4 + 2], am[g * 4])
+        am[g * 4] = T.max(keep2, T.shfl_xor(send2, 2)) * fp[192 + (g * 4 + lane % 4) * 8 + lane // 4]
+        for j in T.unroll(3, explicit=True):
+            am[g * 4] = T.max(am[g * 4], T.shfl_xor(am[g * 4], 4 << j))
+        if lane < 4:
+            fp[128 + w * 8 + g * 4 + lane] = am[g * 4]
+    T.sync_threads(bar, 256)
+    scales = T.alloc_local((1,), "float32")
+    scales[0] = T.max(fp[128 + lane], fp[160 + lane])
+    scales[0] = T.max(scales[0], T.shfl_xor(scales[0], 8))
+    scales[0] = T.max(scales[0], T.shfl_xor(scales[0], 16))
+    sf = T.max(scales[0], 1e-12) * (1.0 / 448.0)
+    if x < 8:
+        Sf[m, x, 0] = sf
+    packed = T.alloc_local((16,), "float8_e4m3fn")
+    words = T.view(packed, (4,), dtype="uint32")
+    perm = T.alloc_local((4,), "uint32")
+    out8 = T.view(perm, (16,), dtype="float8_e4m3fn")
+    for z in T.unroll(8, explicit=True):
+        g = 7 - z
+        mul = fp[192 + g * 8 + lane // 4] * T.shfl_sync(1.0 / sf, g)
+        for j in T.unroll(8, explicit=True):
+            pair = T.alloc_local((2,), "float32")
+            for k in T.unroll(2, explicit=True):
+                offset = j // 2 * 8 + j % 2 + k * 4 if fp8_pv else j * 4 + k
+                pair[k] = o[g // 2 * 32 + g % 2 * 2 + offset]
+            for k in T.vectorized(2):
+                packed[j * 2 + k] = T.cast(pair[k] * mul, "float8_e4m3fn")
+        # Keep the two lane-pair exchanges in local-first order. The byte
+        # selectors account for lane parity, saving one shuffle result reorder.
+        even = lane % 2 == 0
+        low = lane % 4 < 2
+        for j in T.unroll(2, explicit=True):
+            a0 = words[j * 2]
+            a1 = words[j * 2 + 1]
+            words[j * 2] = T.if_then_else(even, a0, a1)
+            words[j * 2 + 1] = T.shfl_xor(T.if_then_else(even, a1, a0), 1)
+        for j in T.unroll(2, explicit=True):
+            left = words[j]
+            right = words[j + 2]
+            words[j] = T.if_then_else(low, left, right)
+            words[j + 2] = T.shfl_xor(T.if_then_else(low, right, left), 2)
+        if fp8_pv:
+            for j in T.unroll(2, explicit=True):
+                a = T.if_then_else(even, words[j], words[1 - j])
+                b = T.if_then_else(even, words[2 + j], words[3 - j])
+                perm[j] = T.if_then_else(low, a, b)
+                perm[j + 2] = T.if_then_else(low, b, a)
+        else:
+            for j in T.unroll(2, explicit=True):
+                sel = T.if_then_else(even, 0x5410 + j * 0x2222, 0x1054 + j * 0x2222)
+                a = T.call_extern("uint32", "__byte_perm", words[0], words[1], sel)
+                b = T.call_extern("uint32", "__byte_perm", words[2], words[3], sel)
+                perm[2 * j] = T.if_then_else(low, a, b)
+                perm[2 * j + 1] = T.if_then_else(low, b, a)
+        for k in T.vectorized(16):
+            Out[m, g, (column_tile + 4 * (lane % 4 // 2)) * 512 + w % 2 * 256 + lane // 4 * 32 + lane % 2 * 16 + k] = out8[k]
+
+
+@lru_cache(maxsize=64)
+@tilelang.jit(pass_configs=CFG, compile_flags=FLAGS)
+def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
+    tiles = (L + 63) // 64
+    grid = min(78, M) if fallback else M
+    padded = tiles * 64
+    # Pad the index allocation to 512 bytes modulo 1 KiB to reduce bank conflicts.
+    # A 1024-entry ring handles longer lists, leaving two words for the warp votes.
+    cached = padded <= 1408
+    packed_mask = cached and L % 64 == 0
+    short_list = packed_mask and 192 <= L <= 256
+    capacity = max(384 if short_list else 640, (padded + 127) // 256 * 256 + 128) if cached else 1152
+    vote_slot = 0 if cached else 1024
+    span, stream = 5, 4
+    # Each 16-row KV slab has eight 16x64 tiles followed by one padding tile.
+    # Six padding tiles and two extra tiles hold the first D64 of each Q half.
+    # The other D192 per warp stays in registers across the score tiles.
+    stride = 9 * 1024
+    size = 2 * stride
+    ls = scale * 1.4426950408889634
+
+    # A KV row occupies 1 KiB. For large caches and long gathers, let
+    # half a warp fetch each row and read two indices per thread.
+    wide_gather = N >= 524288 and tiles >= 8 and M >= 256
+    lanes = 16 if wide_gather else 8
+
+    @T.macro
+    def issue(buf, slot, KV, idx0, idx1, x):
+        for z in T.unroll(2 if wide_gather else 1, explicit=True):
+            row = x // lanes + z * 16
+            idx = idx0 if z == 0 else idx1
+            row_idx = T.min(T.max(idx, 0), N - 1)
+            src = T.cast(row_idx, "int64") if N >= 4194304 else row_idx
+            dst = slot * size + row // 16 * stride + row % 16 * 64 + (x % 8 ^ row % 8) * 8
+            # Both schedules write the same swizzled 16 x 64 fragments.
+            for j in T.unroll(4 if wide_gather else 8, explicit=True):
+                col = (j * 3 + 2) % 4 + x % 16 // 8 * 4 if wide_gather else (j * 5 + 2) % 8
+                if packed_mask:
+                    copy8(buf, dst + col * 1024, KV[src, col * 64 + x % 8 * 8])
+                else:
+                    T.ptx_cp_async(
+                        T.access_ptr(buf[dst + col * 1024], "w", extent=8),
+                        T.access_ptr(KV[src, col * 64 + x % 8 * 8], "r", extent=8),
+                        8,
+                        row_idx == idx,
+                    )
+        T.ptx_commit_group()
+
+    @T.macro
+    def load_q(Q, m, x, buf):
+        # The [32, 64, 16] storage is passed as [64, 512] to avoid a host view.
+        # Each 1024-element slab therefore occupies two physical rows.
+        row = x // 2 % 64
+        for j in T.unroll(16, explicit=True):
+            col = j * 4 + x // 128 * 2 + x % 2
+            off = col // 8 * 4096 + row * 64 + (col % 8 ^ row % 8) * 8
+            if j % 8 < stream // 2:
+                sq = (col // 32 * (stream // 2) + col % 32 // 4) * 2048
+                sq = sq + row % 32 * 64 + ((col % 4 + row // 32 * 4) ^ (row % 8)) * 8
+                copy8(buf, (sq + T.min(sq // 1024 + 1, 6) * 8192), Q[m, col // 2 * 2 + row // 32, row % 32 * 16 + col % 2 * 8])
+            else:
+                copy8(buf, off + off // 8192 * 1024, Q[m, col // 2 * 2 + row // 32, row % 32 * 16 + col % 2 * 8])
+        T.ptx_commit_group()
+
+    @T.macro
+    def query(buf, qa, w, side, d, bank):
+        # Two 16x32 halves share a 16x64 tile, selected by bit 2 of w.
+        tile = side * stream + d // 2 * 2 + w // 2 % 2
+        off = tile * 1024 + T.min(tile + 1, 6) * 8192 + w // 4 * 32 + d % 2 * 16
+        ldm(buf, off, qa, bank * 8, False, False)
+
+    @T.macro
+    def key(buf, k, side, slot, z, d, bank):
+        base = slot * size + (side ^ z) * stride + side * 4096
+        ldm(buf, base + d // 4 * 1024 + d % 4 * 16, k, bank * 8, False, True)
+
+    @T.prim_func
+    def attention(
+        Q: T.StridedTensor((M, 64, 512), (q_stride, 512, 1), "bfloat16"),
+        KV: T.Tensor((N, 512), "bfloat16"),
+        Idx: T.Tensor((M, L), "int32"),
+        Sink: T.Tensor((64,), "float32"),
+        CS: T.StridedTensor((rows, width), (cs_stride, 1), "float32"),
+        Positions: T.Tensor((M,), "int32"),
+        Out: T.Tensor((M, 8, 4096), "float8_e4m3fn"),
+        Fallback: T.Tensor((3 if fallback else 64,), "float32"),
+        Sf: T.Tensor((M, 8, 1), "float32"),
+    ):
+        with T.Kernel(grid, threads=256) as bx:
+            if not fallback or T.call_extern("int32", "__ppu_read_firstlane", T.reinterpret(Fallback[2], "int32")) != 0:
+                for step in T.serial((M + grid - 1 - bx) // grid):
+                    m = bx + step * grid
+                    x = T.get_thread_binding()
+                    w = x // 32
+                    bar = 12
+                    lane = x % 32
+                    side = w % 2
+                    h0 = w // 2 * 16 + lane // 4
+                    # 112 KiB for KV and Q, 8 KiB for exchange/P, plus indices and state.
+                    buf = T.alloc_shared((3 * size + 2048,), "bfloat16")
+                    ids = T.alloc_shared((capacity,), "int32")
+                    votes = T.view(ids, (capacity * 4,), dtype="uint8")
+                    p = T.alloc_shared((4096,), "bfloat16")
+                    # Maxima/denominators [0:128], rescale/amax [128:192], peak/inverse
+                    # [192:256], cos/sin [256:320], sink [320:384].
+                    st = T.alloc_shared((640 if packed_mask else 384,), "float32")
+                    # Each lane votes on one key. Keep masks in a separate 1 KiB region
+                    # so the score buffer retains its bank alignment.
+                    masks = T.view(st, (640 if packed_mask else 384,), dtype="uint32")
+                    exchange = T.view(p, (2048,), dtype="float32")
+                    qa = T.alloc_local((16,), "bfloat16")
+                    q = T.alloc_local((128,), "bfloat16")
+                    k = T.alloc_local((span * 8,), "bfloat16")
+                    s = T.alloc_local((16,), "float32")
+                    peak = T.alloc_local((2,), "float32")
+                    den = T.alloc_local((2,), "float32")
+                    o = T.alloc_local((128,), "float32")
+                    v = T.alloc_local((16,), "bfloat16")
+                    a = T.alloc_local((32,), "bfloat16")
+                    partial = T.alloc_local((8,), "float32")
+                    packed_score = T.view(partial, (2,), dtype="uint32x4")
+                    invalid = T.alloc_local((1,), "int32")
+
+                    # Enqueue indices before Q so that the first KV gather can overlap the Q load.
+                    if short_list:
+                        early_pos = T.call_extern("int32", "__ppu_read_firstlane", Positions[m])
+                        # One lane per index. Keep it live through the first gather
+                        # to form the mask without reading shared memory again.
+                        index_x = Idx[m, T.min(x, L - 1)]
+                    elif not cached:
+                        if L % 4 == 0:
+                            T.ptx_cp_async(T.access_ptr(ids[x * 4], "w", extent=4), T.access_ptr(Idx[m, x * 4], "r", extent=4), 4)
+                        else:
+                            for j in T.unroll(4, explicit=True):
+                                ids[j * 256 + x] = Idx[m, j * 256 + x]
+                    else:
+                        if L % 64 == 0:
+                            for group in T.unroll((L + 1023) // 1024, explicit=True):
+                                col = group * 1024 + x * 4
+                                if col < L:
+                                    T.ptx_cp_async(T.access_ptr(ids[col], "w", extent=4), T.access_ptr(Idx[m, col], "r", extent=4), 4)
+                        else:
+                            for j in T.unroll((padded + 255) // 256, explicit=True):
+                                col = j * 256 + x
+                                if col < padded:
+                                    ids[col] = T.if_then_else(col < L, Idx[m, T.min(col, L - 1)], -1)
+                    if not short_list:
+                        T.ptx_commit_group()
+                    raw = early_pos if short_list else T.call_extern("int32", "__ppu_read_firstlane", Positions[m])
+                    at = T.if_then_else((raw >= 0) & (raw < rows), raw, 0)
+                    load_q(Q, m, x, buf)
+                    if x < 16:
+                        T.ptx_cp_async(T.access_ptr(st[256 + 4 * x], "w", extent=4), T.access_ptr(CS[at, 4 * x], "r", extent=4), 4)
+                        T.ptx_cp_async(T.access_ptr(st[320 + 4 * x], "w", extent=4), T.access_ptr(Sink[4 * x], "r", extent=4), 4)
+                    T.ptx_commit_group()
+                    if short_list:
+                        if x < L:
+                            ids[x] = index_x
+                    else:
+                        T.ptx_wait_group(2)
+                    T.sync_threads(bar, 256)
+
+                    # Slot 2 is free while Q still occupies slots 0 and 1.
+                    row0 = x // lanes
+                    row1 = row0 + 16 if wide_gather else row0
+                    issue(buf, 2, KV, ids[row0], ids[row1], x)
+                    bad = T.alloc_local((1,), "int32")
+                    bad[0] = 0
+                    for j in T.unroll((min(padded, capacity) + 255) // 256, explicit=True):
+                        if short_list or (packed_mask and j * 256 + x < padded):
+                            if short_list:
+                                masked = (x < L) & ((index_x < 0) | (index_x >= N))
+                            else:
+                                test = ids[j * 256 + x]
+                                masked = (test < 0) | (test >= N)
+                            bits = T.cast(T.ballot(masked), "uint32")
+                            if lane == 0:
+                                masks[384 + 8 * j + w] = bits
+                            bad[0] |= T.cast(bits, "int32")
+                    any_bad = bad[0] != 0
+                    if lane == 0:
+                        st[w] = T.cast(any_bad, "float32")
+                    # Wait for Q and the rotation table, leaving the first KV gather in flight.
+                    # All eight warps rotate D448:512 before reading the rotated fragments.
+                    T.ptx_wait_group(1)
+                    T.sync_threads(bar, 256)
+                    for j in T.unroll(2, explicit=True):
+                        row = x // 8 + j * 32
+                        col = x % 8
+                        off = 3 * stride + 4096 + row * 64 + (col ^ (row % 8)) * 8
+                        rot = T.alloc_local((8,), "bfloat16")
+                        for i in T.vectorized(8):
+                            rot[i] = buf[off + i]
+                        for i in T.unroll(4, explicit=True):
+                            c = col * 4 + i
+                            e = T.cast(rot[2 * i], "float32")
+                            odd = T.cast(rot[2 * i + 1], "float32")
+                            rot[2 * i] = e * st[256 + c] - odd * st[288 + c]
+                            rot[2 * i + 1] = odd * st[256 + c] + e * st[288 + c]
+                        for i in T.vectorized(8):
+                            buf[off + i] = rot[i]
+                    for j in T.unroll(16 - stream, explicit=True):
+                        d = j + stream
+                        if d == 7:
+                            pf1 = T.min(T.max(ids[32 + x // 8], 0), N - 1)
+                            T.prefetch_l1(KV[T.cast(pf1, "int64") if N >= 4194304 else pf1, x % 8 * 64])
+                        # D64:192 in either half is independent of the RoPE stores.
+                        if d == 12:
+                            T.sync_threads(bar, 256)
+                        off = side * 16384 + d // 4 * 4096 + w // 2 * 1024 + d % 4 * 16
+                        ldm(buf, off + off // 8192 * 1024, q, d * 8, False, False)
+                    T.sync_threads(bar, 256)
+                    invalid[0] = T.any_sync(st[lane % 8] != 0.0) if packed_mask else 1
+                    issue(buf, 0, KV, ids[32 + row0], ids[32 + row1], x)
+                    if tiles > 1:
+                        issue(buf, 1, KV, ids[64 + row0], ids[64 + row1], x)
+                    T.clear(o)
+                    T.clear(den)
+                    for r in T.unroll(2, explicit=True):
+                        peak[r] = T.max(st[320 + h0 + 8 * r] * 1.4426950408889634, -1e37)
+                    T.ptx_wait_group(2 if tiles > 1 else 1)
+                    T.sync_threads(bar, 256)
+                    # Swizzled P address for the first pair. Bit 9 selects the other head,
+                    # and bits 5 and 3 select the two K32 halves and their 8-column groups.
+                    p_base = h0 * 64 + ((side * 2) ^ (lane // 4)) * 8 + (lane % 4) * 2
+                    # At entry K32[2t] is ready. The next two K32 transfers can still be in flight.
+                    for t in T.serial(tiles):
+                        if not cached and t % 8 == 0 and t > 0 and t + 8 < tiles:
+                            # At least one full tile remains ready while the consumed
+                            # half of the circular index buffer is replenished.
+                            for j in T.unroll(2, explicit=True):
+                                loc = t * 64 + 512 + j * 256 + x
+                                ids[loc % 1024] = T.if_then_else(loc < L, Idx[m, T.min(loc, L - 1)], -1)
+                        # For three tiles the two slot sequences reduce to [2, 1, 0] and [0, 2, 1].
+                        slot0 = 2 - t if tiles == 3 else (2 * t + 2) % 3
+                        slot1 = (3 - t) % 3 if tiles == 3 else (2 * t) % 3
+                        T.clear(s)
+                        for half in T.unroll(2, explicit=True):
+                            slot = T.if_then_else(half == 0, slot0, slot1)
+                            T.clear(partial)
+                            # Five K fragments rotate across the 32 MMAs. Even steps produce
+                            # the peer warp's partial score, odd steps accumulate our own.
+                            for j in T.unroll(span, explicit=True):
+                                d0 = j // 2
+                                key(buf, k, side, slot, 1 - j % 2, 15 - d0 if half == 0 else d0, j)
+                            for j in T.unroll(32, explicit=True):
+                                bank = j % span
+                                d = j // 2
+                                # Descend then ascend. The two Q fragments left at the turn
+                                # are the first two used by the second half, in reverse order.
+                                qi = 15 - d if half == 0 else d
+                                if j % 2 == 1:
+                                    if qi < stream:
+                                        mma(qa, (d % 2 ^ half) * 8, k, bank * 8, s, half * 8)
+                                    else:
+                                        mma(q, qi * 8, k, bank * 8, s, half * 8)
+                                else:
+                                    if qi < stream:
+                                        mma(qa, (d % 2 ^ half) * 8, k, bank * 8, partial, 0)
+                                    else:
+                                        mma(q, qi * 8, k, bank * 8, partial, 0)
+                                if j % 2 == 1 and d + 2 < 16:
+                                    nxt = 15 - d - 2 if half == 0 else d + 2
+                                    if nxt < stream:
+                                        query(buf, qa, w, side, nxt, d % 2 ^ half)
+                                if j + span < 32:
+                                    fetch = (j + span) // 2
+                                    key(buf, k, side, slot, 1 - (j + span) % 2, 15 - fetch if half == 0 else fetch, bank)
+                            # Each bulk operation takes a warp-uniform base.
+                            for j in T.unroll(2, explicit=True):
+                                dst = (w ^ 1) * 256 + j * 128
+                                T.ppu_shared_store_bulk_b32x4(T.access_ptr(exchange[dst], "w", extent=128), packed_score[j])
+                            T.sync_threads(1 + w // 2, 64)
+                            for j in T.unroll(2, explicit=True):
+                                src = w * 256 + j * 128
+                                packed_score[j] = T.ppu_shared_load_bulk_b32x4(T.access_ptr(exchange[src], "r", extent=128))
+                            for i in T.unroll(8, explicit=True):
+                                s[half * 8 + i] += partial[i]
+                            if half == 0:
+                                if t < tiles - 1:
+                                    T.ptx_wait_group(1)
+                                else:
+                                    T.ptx_wait_group(0)
+                                T.sync_threads(bar, 256)
+                        # This pair must finish reading its exchange buffer before P overwrites it.
+                        T.sync_threads(bar, 256)
+                        if invalid[0] != 0:
+                            # Clamped addresses are safe to read but may contain NaNs.
+                            # Each warp pair clears two stripes before PV consumes V.
+                            for j in T.unroll(8, explicit=True):
+                                loc = t * 64 + j // 4 * 32 + side * 16 + j % 4 // 2 * 8 + lane % 4 * 2 + j % 2
+                                if packed_mask:
+                                    bits = masks[384 + t * 2 + j // 4]
+                                    masked_key = (bits & (T.uint32(1) << (loc % 32))) != 0
+                                else:
+                                    ix = ids[loc] if cached else ids[loc % 1024]
+                                    masked_key = (ix < 0) | (ix >= N)
+                                si = j // 2 * 4 + j % 2
+                                # A nonfinite clamped KV row makes its dot product nonfinite.
+                                # Zero V in that case so a zero probability cannot propagate NaNs.
+                                if packed_mask and (
+                                    masked_key & ((T.reinterpret(s[si], "uint32") & T.uint32(0x7F800000)) == T.uint32(0x7F800000))
+                                ):
+                                    slot = T.if_then_else(j < 4, slot0, slot1)
+                                    row = j % 4 // 2 * 8 + lane % 4 * 2 + j % 2
+                                    base = slot * size + side * stride + row * 64
+                                    for d in T.unroll(2, explicit=True):
+                                        for i in T.vectorized(8):
+                                            buf[base + (w // 2 + 4 * d) * 1024 + lane // 4 * 8 + i] = T.bfloat16(0)
+                                for r in T.unroll(2, explicit=True):
+                                    i = si + r * 2
+                                    s[i] = T.if_then_else(masked_key, -T.infinity("float32"), s[i])
+                        slow = T.alloc_local((1,), "int32")
+                        slow[0] = 1
+                        if t > 0:
+                            # Speculate on an unchanged scale. Publish one vote per warp before PV.
+                            trial = T.alloc_local((2,), "float32")
+                            change = T.alloc_local((1,), "float32")
+                            for r in T.unroll(2, explicit=True):
+                                for j in T.unroll(4, explicit=True):
+                                    i = j * 4 + r * 2
+                                    # Use the same shifted logits for the rescale vote and the probabilities.
+                                    dx = s[i] * ls - peak[r]
+                                    dy = s[i + 1] * ls - peak[r]
+                                    mx = T.max(dx, dy)
+                                    if r == 0 and j == 0:
+                                        change[0] = mx
+                                    else:
+                                        change[0] = T.max(change[0], mx)
+                                    px = T.exp2(dx)
+                                    py = T.exp2(dy)
+                                    if j == 0:
+                                        trial[r] = px + py
+                                    else:
+                                        trial[r] += px + py
+                                    dst = p_base ^ (r * 512 + j // 2 * 32 + j % 2 * 8)
+                                    p[dst] = px
+                                    p[dst + 1] = py
+                            vote = T.any_sync(change[0] > 6.0)
+                            # Tile 0 has consumed ids[0:2]. Reuse those words for eight byte votes.
+                            if lane == 0:
+                                votes[4 * vote_slot + w] = T.cast(vote, "uint8")
+                            T.sync_threads(bar, 256)
+                            slow[0] = T.call_extern("int32", "__ppu_read_firstlane", ids[vote_slot] | ids[vote_slot + 1])
+                            if slow[0] == 0:
+                                for r in T.unroll(2, explicit=True):
+                                    den[r] += trial[r]
+                        if slow[0] != 0:
+                            for r in T.unroll(2, explicit=True):
+                                lo = T.max(T.max(s[r * 2], s[r * 2 + 1]), T.max(s[r * 2 + 4], s[r * 2 + 5]))
+                                hi = T.max(T.max(s[r * 2 + 8], s[r * 2 + 9]), T.max(s[r * 2 + 12], s[r * 2 + 13]))
+                                mx = T.max(lo, hi)
+                                mx2 = T.max(mx, T.shfl_xor(mx, 1))
+                                mx4 = T.max(mx2, T.shfl_xor(mx2, 2))
+                                if lane % 4 == 0:
+                                    st[side * 64 + h0 + r * 8] = mx4 * ls
+                            T.sync_threads(w // 2 + 5, 64)
+                            for r in T.unroll(2, explicit=True):
+                                h = h0 + r * 8
+                                high = T.max(st[h], st[h + 64])
+                                updated = T.if_then_else((t == 0) | (high - peak[r] > 6.0), T.max(peak[r], high), peak[r])
+                                alpha = T.exp2(peak[r] - updated)
+                                peak[r] = updated
+                                den[r] *= alpha
+                                if (side == 0) & (lane % 4 == 0):
+                                    st[128 + h] = alpha
+                                    st[192 + h] = updated
+                                for j in T.unroll(4, explicit=True):
+                                    i = j * 4 + r * 2
+                                    px = T.exp2(s[i] * ls - updated)
+                                    py = T.exp2(s[i + 1] * ls - updated)
+                                    den[r] += px + py
+                                    dst = p_base ^ (r * 512 + j // 2 * 32 + j % 2 * 8)
+                                    p[dst] = px
+                                    p[dst + 1] = py
+                            T.sync_threads(bar, 256)
+                            if t > 0 and T.any_sync((st[128 + lane] != 1.0) | (st[160 + lane] != 1.0)) != 0:
+                                for i in T.unroll(128, explicit=True):
+                                    o[i] *= st[128 + i // 32 * 16 + i // 2 % 2 * 8 + lane // 4]
+                        # Each warp takes matching 32-channel strips from D0:256 and D256:512.
+                        for z in T.unroll(2, explicit=True):
+                            slot = T.if_then_else(z == 0, slot0, slot1)
+                            for b in T.unroll(2, explicit=True):
+                                base = slot * size + b * stride + w % 2 * 32
+                                ldm(buf, base + (w // 2) * 1024, v, 0, True, False)
+                                for h in T.unroll(4, explicit=True):
+                                    ldm(p, h * 1024 + (2 * z + b) * 16, a, h * 8, False, False)
+                                # Read the next gather index ahead of the refill barrier. The last
+                                # two iterations may have no refill, so bound this speculative read.
+                                start = T.min(t * 64 + 96 + 32 * z, padded - 32)
+                                step_id = ids[start + row0] if cached else ids[(start + row0) % 1024]
+                                step_id1 = ids[start + row1] if cached else ids[(start + row1) % 1024]
+                                for d in T.unroll(4, explicit=True):
+                                    if d < 3:
+                                        ldm(
+                                            buf,
+                                            base + (w // 2 + 4 * ((d + 1) // 2)) * 1024 + (d + 1) % 2 * 16,
+                                            v,
+                                            (1 - d % 2) * 8,
+                                            True,
+                                            False,
+                                        )
+                                    # All V reads for this slot are issued. Refill while the last
+                                    # eight MMAs consume their register operands. The second
+                                    # barrier also protects P before the next QK exchange.
+                                    if b == 1 and d == 2 and t < tiles - 1:
+                                        if z == 1:
+                                            T.ptx_wait_group(1)
+                                        T.sync_threads(bar, 256)
+                                        if z == 0 or t < tiles - 2:
+                                            issue(buf, slot, KV, step_id, step_id1, x)
+                                    # Schedule each pair of four-MMA groups after the operand loads.
+                                    if d % 2 == 0:
+                                        T.call_extern("void", "__ppu_sched_bound")
+                                    for h in T.unroll(4, explicit=True):
+                                        mma(a, h * 8, v, d % 2 * 8, o, h * 32 + d * 8)
+
+                    for r in T.unroll(2, explicit=True):
+                        den[r] += T.shfl_xor(den[r], 1)
+                        den[r] += T.shfl_xor(den[r], 2)
+                        if lane % 4 == 0:
+                            st[side * 64 + h0 + r * 8] = den[r]
+                    T.sync_threads(bar, 256)
+                    finish_fp8(o, st, Out, Sf, m, x, w, w // 2, lane, bar, 1.0, False)
+                    if fallback:
+                        T.sync_threads(12, 256)
+
+    return attention
+
+
+FP8 = "float8_e4m3fn"
+
+
+@tilelang.jit(pass_configs=CFG, compile_flags=FLAGS)
+def _kv_scale(n):
+    """Estimate one cache scale from 128 channels of at most 256 rows."""
+    samples = min(n, 256)
+
+    @T.prim_func
+    def sample(KV: T.Tensor((n, 512), "bfloat16"), Meta: T.Tensor((3,), "float32")):
+        with T.Kernel(1, threads=1024):
+            x = T.get_thread_binding()
+            sums = T.alloc_shared((32,), "float32")
+            maxima = T.alloc_shared((32,), "float32")
+            acc = T.alloc_local((2,), "float32")
+            T.clear(acc)
+            # Four lanes per sample cover the same 128 channels in parallel.
+            sid = x // 4
+            row = sid if n <= 256 else T.if_then_else(sid < 64, sid * min(n, 40960) // 64, T.cast(sid - 64, "int64") * n // 192)
+            if sid < samples:
+                for j in T.unroll(4, explicit=True):
+                    v = T.alloc_local((8,), "bfloat16")
+                    for i in T.vectorized(8):
+                        v[i] = KV[row, (j * 4 + x % 4) * 32 + i]
+                    for i in T.unroll(8, explicit=True):
+                        val = T.cast(v[i], "float32")
+                        acc[0] += val * val
+                        acc[1] = T.max(acc[1], T.abs(val))
+            for j in T.unroll(5, explicit=True):
+                acc[0] += T.shfl_xor(acc[0], 16 >> j)
+                acc[1] = T.max(acc[1], T.shfl_xor(acc[1], 16 >> j))
+            if x % 32 == 0:
+                sums[x // 32] = acc[0]
+                maxima[x // 32] = acc[1]
+            T.sync_threads()
+            # One warp combines the 32 warp partials without serializing the sums.
+            if x < 32:
+                acc[0] = sums[x]
+                acc[1] = maxima[x]
+                for i in T.unroll(5, explicit=True):
+                    acc[0] += T.shfl_xor(acc[0], 1 << i)
+                    acc[1] = T.max(acc[1], T.shfl_xor(acc[1], 1 << i))
+            if x == 0:
+                rms = T.sqrt(acc[0] / (samples * 128.0))
+                bad = (T.reinterpret(acc[0], "uint32") >= T.uint32(0x7F800000)) | (rms <= 1e-12)
+                sf = T.if_then_else(bad, 1.0, T.max(1e-12, T.max(rms * 0.25, acc[1] * (1.0 / 384.0))))
+                Meta[0] = sf
+                Meta[1] = 1.0 / sf
+                Meta[2] = T.if_then_else(bad, 1.0, 0.0)
+
+    return sample
+
+
+@tilelang.jit(pass_configs=CFG, compile_flags=FLAGS)
+def _quantize_kv(n):
+    @T.prim_func
+    def quantize(
+        KV: T.Tensor((n, 512), "bfloat16"),
+        Meta: T.Tensor((3,), "float32"),
+        Packed: T.Tensor((n, 512), FP8),
+    ):
+        with T.Kernel((n + 7) // 8, threads=256) as bx:
+            x = T.get_thread_binding()
+            row = bx * 8 + x // 32
+            col = x % 32 * 16
+            if row < n:
+                data = T.alloc_local((16,), "bfloat16")
+                quant = T.alloc_local((16,), FP8)
+                bad = T.alloc_local((1,), "int32")
+                bad[0] = 0
+                for b in T.unroll(2, explicit=True):
+                    for j in T.vectorized(8):
+                        data[8 * b + j] = KV[row, col + 8 * b + j]
+                for j in T.unroll(16, explicit=True):
+                    if (T.reinterpret(data[j], "uint16") & T.uint16(0x7F80)) == T.uint16(0x7F80):
+                        bad[0] = 1
+                for i in T.unroll(8, explicit=True):
+                    for j in T.vectorized(2):
+                        quant[2 * i + j] = T.cast(T.cast(data[2 * i + j], "float32") * Meta[1], FP8)
+                for j in T.vectorized(16):
+                    Packed[row, col + j] = quant[j]
+                invalid = T.any_sync(bad[0] != 0)
+                if invalid != 0 and x % 32 == 0:
+                    T.atomic_max(Meta[2], 1.0)
+
+    return quantize
+
+
+@T.macro
+def _load_e4(src, si, dst, di, is_b):
+    halves = T.view(src, (src.shape[0] // 2,), dtype="uint16")
+    T.tix_ldmatrix_swzl(
+        T.bool(False), 4, T.access_ptr(halves[si // 2], "r", extent=8), T.access_ptr(dst[di], "w", extent=16), 1, T.bool(is_b)
+    )
+
+
+@T.macro
+def _mma_e4(a, ai, b, bi, c, ci):
+    T.ptx_mma("float32", "m16n16k32", "row", "col", "e4m3", "e4m3", "fp32", a.data, ai, b.data, bi, c.data, ci, T.bool(False))
+
+
+@tilelang.jit(pass_configs=CFG, compile_flags=FLAGS)
+def _attention_e4(M, N, L, scale, rows, width, q_stride, cs_stride):
+    tiles = L // 64
+    initial = min(tiles, 3)
+    # Pairing amortizes rescaling when at least six tiles remain after the
+    # initial three. The extra score tile costs 16 registers per lane. Keep
+    # two fewer Q fragments live and reuse gain storage for votes to fit
+    # a block in 128 KiB of shared memory with 640 cached indices.
+    paired = tiles >= 9 and M >= 2048
+    wrap = tiles > 10
+    # Small batches with long lists use a single-tile loop, with one
+    # more exponent bit of headroom and a retry above 256.
+    compact = tiles >= 9 and not paired
+    log_gain = math.log2(448.0) - (0.0 if tiles == 2 else (3.5 if compact else 2.5))
+    limit = 256.0 if compact else 440.0
+    trigger = math.log2(limit) - log_gain
+    # Stage Q in pairs of 32-channel fragments. A single-tile loop over
+    # long lists has room to retain one more fragment from the shared tail.
+    q_prefix = 16 if tiles == 2 else (8 if tiles >= 9 else 10)
+    q_resident = q_prefix + 1 if compact else q_prefix
+    state_size = 384 if tiles >= 9 else 512
+    gain_off = 192 if tiles >= 9 else 384
+
+    @T.macro
+    def gather(buf, slot, KV, ids, t, x):
+        row = x // 4
+        # The last two logical tiles reuse the first two shared slots.
+        # Use a single wrap check on the compact loop's critical path.
+        tile = T.if_then_else(t < 10, t, t - 10) if compact else t % 10
+        src = ids[(tile if wrap else t) * 64 + row]
+        for j in T.unroll(8, explicit=True):
+            i = (j * 5 + 2) % 8
+            offset = slot * 32768 + i * 4096 + row * 64 + ((row // 2 % 4) ^ (x % 4)) * 16
+            T.ptx_cp_async(
+                T.access_ptr(buf[offset], "w", extent=16),
+                T.access_ptr(KV[T.min(T.max(src, 0), N - 1), i * 64 + x % 4 * 16], "r", extent=16),
+                16,
+            )
+        T.ptx_commit_group()
+
+    @T.macro
+    def scores(buf, slot, q, s, si, w, ids, t, lane, invalid):
+        keys = T.alloc_local((64,), FP8)
+        tail = T.alloc_local((32,), FP8)
+        base = slot * 32768 + w % 2 * 2048
+        for d in T.unroll(2, explicit=True):
+            for z in T.unroll(2, explicit=True):
+                _load_e4(buf, base + z * 1024 + d * 32, keys, (2 * d + z) * 16, True)
+        T.call_extern("void", "__ppu_sched_bound")
+        for d in T.unroll(16, explicit=True):
+            for z in T.unroll(2, explicit=True):
+                bank = (2 * (d % 2) + z) * 16
+                if d < q_resident:
+                    _mma_e4(q, d * 16, keys, bank, s, si + z * 8)
+                else:
+                    _mma_e4(tail, d % 2 * 16, keys, bank, s, si + z * 8)
+                if d < 14:
+                    _load_e4(buf, base + (d // 2 + 1) * 4096 + z * 1024 + d % 2 * 32, keys, bank, True)
+            if d + 2 >= q_resident and d < 14:
+                of = 98304 + (d + 2 - q_prefix) // 2 * 4096 + w // 2 * 1024 + d % 2 * 32
+                _load_e4(buf, of, tail, d % 2 * 16, False)
+        if invalid != 0:
+            for j in T.unroll(8, explicit=True):
+                ix = ids[(t % 10 if wrap else t) * 64 + w % 2 * 32 + j // 2 * 8 + lane % 4 * 2 + j % 2]
+                if (ix < 0) | (ix >= N):
+                    s[si + j // 2 * 4 + j % 2] = -T.infinity("float32")
+                    s[si + j // 2 * 4 + j % 2 + 2] = -T.infinity("float32")
+
+    @T.macro
+    def probability(s, si, p, pi, gain, peak, den, w, lane):
+        pack = T.alloc_local((16,), FP8)
+        for j in T.unroll(4, explicit=True):
+            for r in T.unroll(2, explicit=True):
+                for a in T.vectorized(2):
+                    pack[j // 2 * 8 + r * 4 + j % 2 * 2 + a] = T.cast(
+                        T.exp2(s[si + j * 4 + r * 2 + a] * gain[r] + (log_gain - peak[r])), FP8
+                    )
+                ix = si + j * 4 + r * 2
+                den[r] += T.exp2(s[ix] * gain[r] + (log_gain - peak[r])) + T.exp2(s[ix + 1] * gain[r] + (log_gain - peak[r]))
+        for i in T.vectorized(16):
+            p[pi + w * 512 + lane * 16 + i] = pack[i]
+
+    @T.macro
+    def value(buf, slot, p, pi, o, w, column_tile, lane, KV, ids, t, x):
+        # Transpose pairs of FP8 channels together. Rearrange the even and
+        # odd bytes locally to form the two K32 operands for each PV step.
+        v32 = T.alloc_local((16,), "uint32")
+        raw = T.alloc_local((64,), FP8)
+        u32 = T.view(raw, (16,), dtype="uint32")
+        weights = T.alloc_local((16,), FP8)
+        for b in T.unroll(2, explicit=True):
+            off = slot * 32768 + b * 2048
+            for i in T.unroll(4, explicit=True):
+                ptr = off + (column_tile + 4 * (i // 2)) * 4096 + i % 2 * 1024 + w % 2 * 32
+                v16 = T.view(buf, (buf.shape[0] // 2,), dtype="uint16")
+                T.tix_ldmatrix_swzl(
+                    T.bool(True), 4, T.access_ptr(v16[ptr // 2], "r", extent=8), T.access_ptr(raw[i * 16], "w", extent=16), 1, T.bool(False)
+                )
+            for i in T.unroll(16, explicit=True):
+                src = i // 8 * 8 + i % 2 * 4 + i // 4 % 2 * 2
+                sel = 0x6420 if i % 4 < 2 else 0x7531
+                v32[i] = T.call_extern("uint32", "__byte_perm", u32[src], u32[src + 1], sel)
+            for h in T.unroll(4, explicit=True):
+                if b == 1 and h == 0 and t + 3 < tiles:
+                    T.sync_threads(12, 256)
+                    gather(buf, slot, KV, ids, t + 3, x)
+                if h == 0:
+                    T.call_extern("void", "__ppu_sched_bound")
+                for i in T.vectorized(16):
+                    weights[i] = p[pi + h * 1024 + b * 512 + lane * 16 + i]
+                for d in T.unroll(4, explicit=True):
+                    _mma_e4(weights, 0, v32, d * 4, o, h * 32 + d * 8)
+
+    @T.prim_func
+    def attention_fp8(
+        Q: T.StridedTensor((M, 32, 64, 16), (q_stride, 1024, 16, 1), "bfloat16"),
+        KV: T.Tensor((N, 512), FP8),
+        Idx: T.Tensor((M, L), "int32"),
+        Sink: T.Tensor((64,), "float32"),
+        CS: T.StridedTensor((rows, width), (cs_stride, 1), "float32"),
+        Positions: T.Tensor((M,), "int32"),
+        Meta: T.Tensor((3,), "float32"),
+        Out: T.Tensor((M, 8, 4096), FP8),
+        Sf: T.Tensor((M, 8, 1), "float32"),
+    ):
+        with T.Kernel(M, threads=256) as m:
+            x = T.get_thread_binding()
+            lane, w = x % 32, x // 32
+            # For two tiles, spread the two RoPE strips across warp pairs.
+            column_tile = (w // 2 ^ (w % 2 * 2)) if tiles == 2 else w // 2
+            h0 = w // 2 * 16 + lane // 4
+            buf = T.alloc_shared((131072 - q_prefix * 2048,), FP8)
+            # Cache at most ten tiles and keep the KV buffer 512-byte aligned.
+            ids = T.alloc_shared((640,), "int32")
+            deferred = T.alloc_local((1,), "int32")
+            deferred[0] = 0
+            st = T.alloc_shared((state_size,), "float32")
+            vote_bytes = T.view(st, (state_size * 4,), dtype="uint8")
+            vote_words = T.view(st, (state_size,), dtype="int32")
+            p = T.alloc_shared((initial * 4096,), FP8)
+            q = T.alloc_local((q_resident * 16,), FP8)
+            o = T.alloc_local((128,), "float32")
+            gain = T.alloc_local((2,), "float32")
+            den = T.alloc_local((2,), "float32")
+            peak = T.alloc_local((2,), "float32")
+            bad = T.alloc_local((1,), "int32")
+            if T.call_extern("int32", "__ppu_read_firstlane", T.reinterpret(Meta[2], "int32")) == 0:
+                if tiles == 2:
+                    raw = T.call_extern("int32", "__ppu_read_firstlane", Positions[m])
+                    # The first KV slot stays free while Q occupies the other two.
+                    q_stage = T.view(buf, (49152,), dtype="bfloat16")
+                    for j in T.unroll(16, explicit=True):
+                        copy8(q_stage, 16384 + j * 2048 + x * 8, Q[m, j * 2 + x // 128, x // 2 % 64, x % 2 * 8])
+                    T.ptx_commit_group()
+                if x < 16:
+                    position = raw if tiles == 2 else T.call_extern("int32", "__ppu_read_firstlane", Positions[m])
+                    pos = T.if_then_else((position >= 0) & (position < rows), position, 0)
+                    T.ptx_cp_async(T.access_ptr(st[256 + x * 4], "w", extent=4), T.access_ptr(CS[pos, x * 4], "r", extent=4), 4)
+                    T.ptx_cp_async(T.access_ptr(st[320 + x * 4], "w", extent=4), T.access_ptr(Sink[x * 4], "r", extent=4), 4)
+                T.ptx_commit_group()
+                if tiles == 2:
+                    if x < 32:
+                        T.ptx_cp_async(T.access_ptr(ids[x * 4], "w", extent=4), T.access_ptr(Idx[m, x * 4], "r", extent=4), 4)
+                    T.ptx_commit_group()
+                    T.ptx_wait_group(0)
+                    T.sync_threads(12, 256)
+                    bad[0] = 0
+                    if x < L:
+                        ix = ids[x]
+                        bad[0] = T.if_then_else((ix < 0) | (ix >= N), 1, 0)
+                    any_bad = T.any_sync(bad[0] != 0)
+                    if lane == 0:
+                        st[w] = T.cast(any_bad, "float32")
+                else:
+                    bad[0] = 0
+                    for j in T.unroll((L + 255) // 256, explicit=True):
+                        if j * 256 + x < L:
+                            # Interleave the two halves of the list, processing the
+                            # last two tiles of the first half at the end.
+                            logical = j * 4 + x // 64
+                            mid = tiles // 2
+                            physical = (
+                                logical
+                                if tiles < 6
+                                else T.if_then_else(
+                                    logical >= tiles - 2,
+                                    mid + logical - tiles,
+                                    T.if_then_else(logical < 2 * mid - 4, logical // 2 + logical % 2 * mid, logical + 2),
+                                )
+                            )
+                            ix = Idx[m, physical * 64 + x % 64]
+                            if wrap and j * 256 + x >= 640:
+                                deferred[0] = ix
+                            else:
+                                ids[j * 256 + x] = ix
+                            bad[0] |= T.if_then_else((ix < 0) | (ix >= N), 1, 0)
+                    any_bad = T.any_sync(bad[0] != 0)
+                    if lane == 0:
+                        st[w] = T.cast(any_bad, "float32")
+                    T.ptx_wait_group(0)
+                    T.sync_threads(12, 256)
+                    row_invalid = T.any_sync(st[lane % 8] != 0.0)
+                gather(buf, 0, KV, ids, 0, x)
+                if tiles > 2:
+                    gather(buf, 1, KV, ids, 1, x)
+
+                # Each group of four lanes rotates and quantizes one query head.
+                head = w * 8 + lane // 2 % 8
+                col4 = lane // 16 * 2 + lane % 2
+                query = T.alloc_local((128,), "bfloat16")
+                mx = T.alloc_local((1,), "float32")
+                pair_amax = T.alloc_local((8 if tiles == 2 else 2,), "bfloat16")
+                T.clear(pair_amax)
+                for j in T.unroll(16, explicit=True):
+                    if tiles == 2:
+                        for i in T.vectorized(8):
+                            query[j * 8 + i] = q_stage[16384 + (j * 2 + col4 // 2) * 1024 + head * 16 + col4 % 2 * 8 + i]
+                    else:
+                        for i in T.vectorized(8):
+                            query[j * 8 + i] = Q[m, j * 2 + col4 // 2, head, col4 % 2 * 8 + i]
+                    if j >= 14:
+                        for i in T.unroll(4, explicit=True):
+                            c = (j - 14) * 16 + col4 * 4 + i
+                            u = T.cast(query[j * 8 + i * 2], "float32")
+                            v = T.cast(query[j * 8 + i * 2 + 1], "float32")
+                            query[j * 8 + i * 2] = u * st[256 + c] - v * st[288 + c]
+                            query[j * 8 + i * 2 + 1] = v * st[256 + c] + u * st[288 + c]
+                    for b in T.unroll(4, explicit=True):
+                        for i in T.vectorized(2):
+                            index = b * 2 + i if tiles == 2 else i
+                            pair_amax[index] = T.max(pair_amax[index], T.abs(query[j * 8 + b * 2 + i]))
+                if tiles == 2:
+                    for b in T.unroll(3, explicit=True):
+                        for i in T.vectorized(2):
+                            pair_amax[i] = T.max(pair_amax[i], pair_amax[2 * b + 2 + i])
+                mx[0] = T.max(T.cast(pair_amax[0], "float32"), T.cast(pair_amax[1], "float32"))
+                mx[0] = T.max(mx[0], T.shfl_xor(mx[0], 1))
+                mx[0] = T.max(mx[0], T.shfl_xor(mx[0], 16))
+                if tiles == 2:
+                    T.sync_threads(12, 256)
+                    gather(buf, 1, KV, ids, 1, x)
+                invalid = T.any_sync(st[lane % 8] != 0.0) if tiles == 2 else row_invalid
+                qsf = T.if_then_else(mx[0] > 0.0, mx[0] / 448.0, 1.0)
+                if col4 == 0:
+                    st[gain_off + head] = qsf * (Meta[0] * (scale * 1.4426950408889634))
+                qpack = T.alloc_local((8,), FP8)
+                dest = T.view(buf, ((131072 - q_prefix * 2048) // 8,), dtype="uint64")
+                packed_word = T.view(qpack, (1,), dtype="uint64")
+                for j in T.unroll(16, explicit=True):
+                    col = j % 2 * 32 + col4 * 8
+                    base = (
+                        T.if_then_else(j < q_prefix, 65536 + j // 2 * 4096, 98304 + (j - q_prefix) // 2 * 4096)
+                        + head * 64
+                        + (col ^ (head // 2 % 4 * 16))
+                    )
+                    for b in T.unroll(4, explicit=True):
+                        for i in T.vectorized(2):
+                            qpack[b * 2 + i] = T.cast(T.cast(query[j * 8 + b * 2 + i], "float32") * (1.0 / qsf), FP8)
+                    dest[base // 8] = packed_word[0]
+                T.sync_threads(12, 256)
+                for d in T.unroll(q_resident, explicit=True):
+                    offq = 65536 + d // 2 * 4096 if d < q_prefix else 98304 + (d - q_prefix) // 2 * 4096
+                    _load_e4(buf, offq + w // 2 * 1024 + d % 2 * 32, q, d * 16, False)
+                for r in T.unroll(2, explicit=True):
+                    gain[r] = st[gain_off + h0 + 8 * r]
+                    peak[r] = T.max(st[320 + h0 + 8 * r] * 1.4426950408889634, -1e37)
+                T.clear(den)
+                if initial == 3:
+                    T.sync_threads(12, 256)
+                    gather(buf, 2, KV, ids, 2, x)
+
+                first = T.alloc_local((initial * 16,), "float32")
+                T.clear(first)
+                for t in T.unroll(initial, explicit=True):
+                    if tiles == 2:
+                        if t == 0:
+                            T.ptx_wait_group(0)
+                            T.sync_threads(12, 256)
+                    else:
+                        T.ptx_wait_group(initial - 1 - t)
+                        T.sync_threads(12, 256)
+                    scores(buf, t, q, first, t * 16, w, ids, t, lane, invalid)
+                for r in T.unroll(2, explicit=True):
+                    best = T.alloc_local((1,), "float32")
+                    best[0] = -T.infinity("float32")
+                    for j in T.unroll(initial * 4, explicit=True):
+                        i = j * 4 + r * 2
+                        best[0] = T.max(best[0], T.max(first[i], first[i + 1]))
+                    best[0] = T.max(best[0], T.shfl_xor(best[0], 1))
+                    best[0] = T.max(best[0], T.shfl_xor(best[0], 2))
+                    if lane % 4 == 0:
+                        st[w % 2 * 64 + h0 + r * 8] = best[0] * gain[r]
+                T.sync_threads(1 + w // 2, 64)
+                for r in T.unroll(2, explicit=True):
+                    h = h0 + 8 * r
+                    peak[r] = T.max(peak[r], T.max(st[h], st[64 + h]))
+                # A single warp samples the first 16 heads. A peak above the
+                # probability gain predicts frequent scale changes in later tiles.
+                if paired and w == 0:
+                    large = T.any_sync(T.max(peak[0], peak[1]) > log_gain)
+                    if lane == 0:
+                        st[255] = T.cast(large, "float32")
+                for t in T.unroll(initial, explicit=True):
+                    probability(first, t * 16, p, t * 4096, gain, peak, den, w, lane)
+                T.sync_threads(12, 256)
+                # The initial scores no longer need these indices. Replace
+                # slots 0 and 1 with the remaining 64 or 128 indices before
+                # the first refill barrier. Only the third group of 256 wraps.
+                if wrap and x >= 128 and x + 512 < L:
+                    ids[x - 128] = deferred[0]
+                T.clear(o)
+                for t in T.unroll(initial, explicit=True):
+                    value(buf, t, p, t * 4096, o, w, column_tile, lane, KV, ids, t, x)
+
+                use_pairs = T.call_extern("int32", "__ppu_read_firstlane", T.cast(st[255], "int32")) if paired else 0
+                if tiles > 3:
+                    if not paired or use_pairs == 0:
+                        for t in T.serial(3, tiles):
+                            if t + 2 < tiles:
+                                T.ptx_wait_group(2)
+                            elif t + 1 < tiles:
+                                T.ptx_wait_group(1)
+                            else:
+                                T.ptx_wait_group(0)
+                            T.sync_threads(12, 256)
+                            s = T.alloc_local((16,), "float32")
+                            T.clear(s)
+                            scores(buf, t % 3, q, s, 0, w, ids, t, lane, invalid)
+                            trial = T.alloc_local((2,), "float32")
+                            T.clear(trial)
+                            # Reuse the exponentials to detect impending E4M3 saturation.
+                            # Any vote triggers a block-wide retry, with new peaks only
+                            # for the affected warp pairs.
+                            exps = T.alloc_local((16,), "float32")
+                            packed = T.alloc_local((16,), FP8)
+                            for j in T.unroll(4, explicit=True):
+                                for r in T.unroll(2, explicit=True):
+                                    i = j * 4 + r * 2
+                                    for a in T.unroll(2, explicit=True):
+                                        exps[i + a] = T.exp2(s[i + a] * gain[r] + (log_gain - peak[r]))
+                                    trial[r] += exps[i] + exps[i + 1]
+                                    for a in T.vectorized(2):
+                                        packed[j // 2 * 8 + r * 4 + j % 2 * 2 + a] = T.cast(exps[i + a], FP8)
+                            for i in T.vectorized(16):
+                                p[w * 512 + lane * 16 + i] = packed[i]
+                            for j in T.unroll(8, explicit=True):
+                                exps[j] = T.max(exps[2 * j], exps[2 * j + 1])
+                            for j in T.unroll(4, explicit=True):
+                                exps[j] = T.max(exps[2 * j], exps[2 * j + 1])
+                            for j in T.unroll(2, explicit=True):
+                                exps[j] = T.max(exps[2 * j], exps[2 * j + 1])
+                            for j in T.unroll(1, explicit=True):
+                                exps[j] = T.max(exps[2 * j], exps[2 * j + 1])
+                            vote = T.any_sync(exps[0] > limit)
+                            if lane == 0:
+                                vote_bytes[4 * gain_off + w] = T.cast(vote, "uint8")
+                            T.sync_threads(12, 256)
+                            if T.call_extern("int32", "__ppu_read_firstlane", vote_words[gain_off] | vote_words[gain_off + 1]) != 0:
+                                pair = w // 2 * 2
+                                rescale = (
+                                    T.call_extern(
+                                        "int32",
+                                        "__ppu_read_firstlane",
+                                        T.cast(vote_bytes[4 * gain_off + pair] | vote_bytes[4 * gain_off + 1 + pair], "int32"),
+                                    )
+                                    != 0
+                                )
+                                for r in T.unroll(2, explicit=True):
+                                    best = T.alloc_local((1,), "float32")
+                                    best[0] = -T.infinity("float32")
+                                    for j in T.unroll(4, explicit=True):
+                                        i = j * 4 + r * 2
+                                        best[0] = T.max(best[0], T.max(s[i], s[i + 1]))
+                                    best[0] = T.max(best[0], T.shfl_xor(best[0], 1))
+                                    best[0] = T.max(best[0], T.shfl_xor(best[0], 2))
+                                    if lane % 4 == 0:
+                                        st[w % 2 * 64 + h0 + r * 8] = best[0] * gain[r]
+                                T.sync_threads(1 + w // 2, 64)
+                                for r in T.unroll(2, explicit=True):
+                                    h = h0 + 8 * r
+                                    high = T.max(st[h], st[64 + h])
+                                    updated = T.if_then_else(rescale & (high - peak[r] > 2.0), high, peak[r])
+                                    alpha = T.exp2(peak[r] - updated)
+                                    den[r] *= alpha
+                                    peak[r] = updated
+                                    if w % 2 == 0 and lane % 4 == 0:
+                                        st[128 + h] = alpha
+                                probability(s, 0, p, 0, gain, peak, den, w, lane)
+                                T.sync_threads(12, 256)
+                                for i in T.unroll(128, explicit=True):
+                                    o[i] *= st[128 + i // 32 * 16 + i // 2 % 2 * 8 + lane // 4]
+                            else:
+                                for r in T.unroll(2, explicit=True):
+                                    den[r] += trial[r]
+                            value(buf, t % 3, p, 0, o, w, column_tile, lane, KV, ids, t, x)
+                    else:
+                        # Share a peak across two successive tiles, so that a late
+                        # maximum incurs one rescale. A missing partner has no weight.
+                        # On long lists consume tile 3 separately to align the
+                        # following pairs with the index wrap at tile 10.
+                        for pair_step in T.serial((tiles - 1 if wrap else tiles - 2) // 2):
+                            t = T.if_then_else(pair_step == 0, 3, 2 + 2 * pair_step) if wrap else 3 + 2 * pair_step
+                            has_partner = (not wrap or pair_step > 0) and t + 1 < tiles
+                            if t + 2 < tiles:
+                                T.ptx_wait_group(1 if wrap else 2)
+                            else:
+                                T.ptx_wait_group(0)
+                            T.sync_threads(12, 256)
+                            s = T.alloc_local((32,), "float32")
+                            T.clear(s)
+                            scores(buf, t % 3, q, s, 0, w, ids, t, lane, invalid)
+                            if has_partner:
+                                if not wrap and t + 2 < tiles:
+                                    T.ptx_wait_group(1)
+                                    T.sync_threads(12, 256)
+                                scores(buf, (t + 1) % 3, q, s, 16, w, ids, t + 1, lane, invalid)
+                            else:
+                                for j in T.unroll(16, explicit=True):
+                                    s[j + 16] = -T.infinity("float32")
+                            local_high = T.alloc_local((2,), "float32")
+                            for r in T.unroll(2, explicit=True):
+                                lo = T.max(T.max(s[r * 2], s[r * 2 + 1]), T.max(s[r * 2 + 4], s[r * 2 + 5]))
+                                hi = T.max(T.max(s[r * 2 + 8], s[r * 2 + 9]), T.max(s[r * 2 + 12], s[r * 2 + 13]))
+                                mx0 = T.max(lo, hi)
+                                lo1 = T.max(T.max(s[16 + r * 2], s[17 + r * 2]), T.max(s[20 + r * 2], s[21 + r * 2]))
+                                hi1 = T.max(T.max(s[24 + r * 2], s[25 + r * 2]), T.max(s[28 + r * 2], s[29 + r * 2]))
+                                mx = T.max(mx0, T.max(lo1, hi1))
+                                mx2 = T.max(mx, T.shfl_xor(mx, 1))
+                                local_high[r] = T.max(mx2, T.shfl_xor(mx2, 2)) * gain[r]
+                                if lane % 4 == 0:
+                                    st[w % 2 * 64 + h0 + 8 * r] = local_high[r]
+                            T.sync_threads(1 + w // 2, 64)
+                            high = T.alloc_local((2,), "float32")
+                            for r in T.unroll(2, explicit=True):
+                                high[r] = T.max(st[h0 + 8 * r], st[64 + h0 + 8 * r])
+                            vote = T.any_sync(T.max(high[0] - peak[0], high[1] - peak[1]) > trigger)
+                            if lane == 0:
+                                vote_bytes[4 * gain_off + w] = T.cast(vote, "uint8")
+                            if T.call_extern("int32", "__ppu_read_firstlane", vote) != 0:
+                                for r in T.unroll(2, explicit=True):
+                                    h = h0 + 8 * r
+                                    updated = T.if_then_else(high[r] - peak[r] > 2.0, high[r], peak[r])
+                                    alpha = T.exp2(peak[r] - updated)
+                                    den[r] *= alpha
+                                    peak[r] = updated
+                                    if w % 2 == 0 and lane % 4 == 0:
+                                        st[128 + h] = alpha
+                            probability(s, 0, p, 0, gain, peak, den, w, lane)
+                            if has_partner:
+                                probability(s, 16, p, 4096, gain, peak, den, w, lane)
+                            T.sync_threads(12, 256)
+                            if T.call_extern("int32", "__ppu_read_firstlane", vote_words[gain_off] | vote_words[gain_off + 1]) != 0:
+                                for h in T.unroll(4, explicit=True):
+                                    if (
+                                        T.call_extern("int32", "__ppu_read_firstlane", T.cast(vote_bytes[4 * gain_off + 2 * h], "int32"))
+                                        != 0
+                                    ):
+                                        for i in T.unroll(32, explicit=True):
+                                            o[32 * h + i] *= st[128 + h * 16 + i // 2 % 2 * 8 + lane // 4]
+                            value(buf, t % 3, p, 0, o, w, column_tile, lane, KV, ids, t, x)
+                            if has_partner:
+                                value(buf, (t + 1) % 3, p, 4096, o, w, column_tile, lane, KV, ids, t + 1, x)
+
+                for r in T.unroll(2, explicit=True):
+                    den[r] += T.shfl_xor(den[r], 1)
+                    den[r] += T.shfl_xor(den[r], 2)
+                    if lane % 4 == 0:
+                        st[w % 2 * 64 + h0 + 8 * r] = den[r]
+                        if w % 2 == 0:
+                            st[192 + h0 + 8 * r] = peak[r] - log_gain
+                T.sync_threads(12, 256)
+                finish_fp8(o, st, Out, Sf, m, x, w, column_tile, lane, 12, Meta[0], True)
+
+    return attention_fp8
+
+
+def _aligned(tensor, *, row_stride=False):
+    if row_stride:
+        contiguous_row = tensor.stride(-1) == 1 and (tensor.ndim == 2 or tensor.stride(1) == 512)
+        if contiguous_row and tensor.stride(0) * tensor.element_size() % 16 == 0 and tensor.data_ptr() % 16 == 0:
+            return tensor
+    tensor = tensor.contiguous()
+    return tensor.clone() if tensor.data_ptr() % 16 else tensor
+
+
+def prefill_fused_fp8(q, kv, idx, sink, cos_sin, positions, scale=512**-0.5, *, chunk=0, out=None, enable_fp8=False):
+    """Compute sparse prefill for 64 heads of width 512 with grouped E4M3 output.
+
+    Q has shape [M, 64, 512] and pre-permuted storage [M, 32, 64, 16].
+    Each row of int32 idx selects TopK rows of the shared BF16 KV matrix.
+    Negative or out-of-range indices are masked. Repeated indices contribute
+    separately. Invalid int32 positions use row zero of the FP32 RoPE table.
+    The FP32 sink is one additional logit per head with a zero value vector.
+
+    Return FP8 bytes [M, 8, 4096] and FP32 scales [M, 8, 1]. The optional
+    output pair must be contiguous and disjoint from all inputs. Each
+    group packs eight heads in [16, 8, 32] order. Multiply by the group
+    scale to recover float values.
+
+    With enable_fp8, aligned lists of 128 to 768 entries in steps of 64
+    use E4M3 matrix products when M * TopK >= 2 * N and N < 2**22.
+    A device flag redirects nonfinite or degenerate KV data to BF16.
+    Both paths use FP32 accumulators. The option trades accuracy for speed.
+    """
+    if not q.is_cuda:
+        raise ValueError("Expected PPU tensors")
+    if q.ndim != 3 or kv.ndim != 2 or idx.ndim != 2:
+        raise ValueError("Expected q[M,64,512], kv[N,512] and idx[M,L]")
+    m, heads, dim = q.shape
+    n, kv_width = kv.shape
+    count, topk = idx.shape
+    if m >= 2**31 or n >= 2**31 or topk >= 2**31:
+        raise ValueError("M, N and TopK must fit in int32")
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError("Expected a positive finite scale")
+    if not isinstance(chunk, int) or chunk < 0:
+        raise ValueError("chunk must be a nonnegative integer")
+    if cos_sin.ndim != 2 or cos_sin.size(1) < 64 or (m and not cos_sin.size(0)):
+        raise ValueError("Expected cos_sin[rows, >=64] with at least one row for nonempty queries")
+    device = q.device
+    if not (heads == 64 and dim == 512 and kv_width == 512 and count == m and sink.shape == (64,) and positions.shape == (m,)):
+        raise ValueError("Invalid dimensions for sparse prefill")
+    if (
+        q.dtype != torch.bfloat16
+        or kv.dtype != torch.bfloat16
+        or sink.dtype != torch.float32
+        or cos_sin.dtype != torch.float32
+        or idx.dtype != torch.int32
+        or positions.dtype != torch.int32
+    ):
+        raise ValueError("Expected BF16 queries and KV, FP32 sink and rotation table, int32 indices and positions")
+    if not (kv.device == idx.device == sink.device == cos_sin.device == positions.device == device):
+        raise ValueError("Expected inputs on one PPU")
+    if out is None:
+        y = q.new_empty((m, 8, 4096), dtype=torch.float8_e4m3fn)
+        sf = sink.new_empty((m, 8, 1))
+    else:
+        y, sf = out
+        for tensor, shape, dtype in ((y, (m, 8, 4096), torch.float8_e4m3fn), (sf, (m, 8, 1), torch.float32)):
+            if tensor.shape != shape or tensor.dtype != dtype or tensor.device != q.device or not tensor.is_contiguous():
+                raise ValueError(f"Expected a contiguous output of shape {shape} and dtype {dtype} on {q.device}")
+        if y.data_ptr() % 16:
+            raise ValueError("FP8 output must be 16-byte aligned")
+    if not m:
+        return y, sf
+    if not n or not topk:
+        return y.zero_(), sf.fill_(1e-12 / 448.0)
+
+    q = q if q.is_contiguous() and q.data_ptr() % 16 == 0 else _aligned(q, row_stride=True)
+    cs = (
+        cos_sin
+        if cos_sin.is_contiguous() and cos_sin.data_ptr() % 16 == 0 and cos_sin.size(1) % 4 == 0
+        else _aligned(cos_sin, row_stride=True)
+    )
+    positions = positions.contiguous()
+    aligned_indices = idx.data_ptr() % 16 == 0
+    if not (
+        kv.is_contiguous()
+        and kv.data_ptr() % 16 == 0
+        and idx.is_contiguous()
+        and aligned_indices
+        and sink.is_contiguous()
+        and sink.data_ptr() % 16 == 0
+    ):
+        kv, idx, sink = _aligned(kv), _aligned(idx), _aligned(sink)
+    # Bound the row offsets used by the generated kernel. Write each chunk
+    # directly to the caller's output, including the final partial chunk.
+    stride = q.stride(0)
+    if not chunk and m <= 32768 and stride < 65536 and topk < 65536:
+        chunk = m
+    else:
+        chunk = min(chunk or 32768, 32768, max(1, (2**31 - 1) // max(stride, topk)))
+    use_fp8 = enable_fp8 and aligned_indices and topk % 64 == 0 and 128 <= topk <= 768 and m * topk >= 2 * n and n < 4194304
+    if use_fp8:
+        q_fp8 = q.view(m, 32, 64, 16)
+        # Scale, inverse scale and a device-side flag shared by both kernels.
+        meta = sink.new_empty((3,))
+        packed = kv.new_empty(kv.shape, dtype=torch.float8_e4m3fn)
+        _kv_scale(n)(kv, meta)
+        _quantize_kv(n)(kv, meta, packed)
+    else:
+        # Unused by the statically specialized BF16-only kernel.
+        meta = sink
+    for a in range(0, m, chunk):
+        size = min(m - a, chunk)
+        if use_fp8:
+            func = _attention_e4(size, n, topk, float(scale), cs.size(0), cs.size(1), stride, cs.stride(0))
+            if size == m:
+                func(q_fp8, packed, idx, sink, cs, positions, meta, y, sf)
+            else:
+                r = slice(a, a + size)
+                func(q_fp8[r], packed, idx[r], sink, cs, positions[r], meta, y[r], sf[r])
+        kernel = sparse_mla(size, n, topk, float(scale), cs.size(0), cs.size(1), stride, cs.stride(0), use_fp8)
+        if size == m:
+            kernel(q, kv, idx, sink, cs, positions, y, meta, sf)
+        else:
+            r = slice(a, a + size)
+            kernel(q[r], kv, idx[r], sink, cs, positions[r], y[r], meta, sf[r])
+    return y, sf
+
+
+def main():
+    """Time sparse prefill including output allocation and optional KV conversion."""
+    import argparse
+    from statistics import median
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--queries", type=int, default=4096)
+    parser.add_argument("--kv-rows", type=int, default=131072)
+    parser.add_argument("--topk", type=int, default=640)
+    parser.add_argument("--enable-fp8", action="store_true")
+    parser.add_argument("--causal", action="store_true", help="Include up to 128 most recent positions, masking missing history")
+    args = parser.parse_args()
+    m, n, topk = args.queries, args.kv_rows, args.topk
+    if min(m, n, topk) < 1 or m > n:
+        parser.error("Choose 1 <= queries <= kv-rows and topk >= 1")
+
+    torch.manual_seed(20261222)
+    q = torch.empty(m, 64, 512, device="cuda", dtype=torch.bfloat16).normal_(std=0.25)
+    kv = q.new_empty(n, 512).normal_(std=0.25)
+    sink = torch.randn(64, device=q.device) * 0.5
+    pos = torch.arange(n - m, n, device=q.device, dtype=torch.int32)
+    angles = torch.arange(n, device=q.device, dtype=torch.float32)[:, None] * 10000.0 ** (-torch.arange(32, device=q.device) / 32)
+    table = torch.cat((angles.cos(), angles.sin()), dim=1)
+    indices = torch.randint(n, (m, topk), dtype=torch.int32, device=q.device)
+    if args.causal:
+        recent = min(topk, 128)
+        history = pos[:, None] - recent + 1
+        earlier = torch.rand(m, topk - recent, device=q.device) * history.clamp_min(0)
+        indices[:, :-recent] = earlier.int().masked_fill_(history <= 0, -1)
+        indices[:, -recent:] = pos[:, None] - torch.arange(recent - 1, -1, -1, dtype=torch.int32, device=q.device)
+
+    def run():
+        return prefill_fused_fp8(q, kv, indices, sink, table, pos, enable_fp8=args.enable_fp8)
+
+    for _ in range(5):
+        run()
+    timings = []
+    for _ in range(8):
+        start = torch.cuda.Event(enable_timing=True)
+        end = torch.cuda.Event(enable_timing=True)
+        start.record()
+        for _ in range(5):
+            run()
+        end.record()
+        end.synchronize()
+        timings.append(start.elapsed_time(end) / 5)
+    print(f"Sparse MLA on {torch.cuda.get_device_name()}  M={m} N={n} TopK={topk}  median {median(timings):.4f} ms")
+
+
+if __name__ == "__main__":
+    main()

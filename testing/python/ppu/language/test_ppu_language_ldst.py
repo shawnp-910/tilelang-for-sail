@@ -312,5 +312,33 @@ def test_stg128_predicated_codegen():
     assert "store_global_128" in src, "Expected store_global_128 call in generated CUDA source"
 
 
+@tilelang.testing.requires_ppu_compute_version(1, 5)
+def test_shared_bulk_exchange():
+    """Two warps exchange four words per lane using one address per warp."""
+
+    @T.prim_func
+    def kernel(X: T.Tensor((64, 4), "uint32"), Y: T.Tensor((64, 4), "uint32")):
+        with T.Kernel(1, threads=64):
+            tx = T.get_thread_binding()
+            warp = tx // 32
+            scratch = T.alloc_shared((256,), "uint32")
+            regs = T.alloc_local((4,), "uint32")
+            vector = T.view(regs, (1,), dtype="uint32x4")
+            for i in T.vectorized(4):
+                regs[i] = X[tx, i]
+            T.ppu_shared_store_bulk_b32x4(T.access_ptr(scratch[warp * 128], "w", extent=128), vector[0])
+            T.sync_threads()
+            vector[0] = T.ppu_shared_load_bulk_b32x4(T.access_ptr(scratch[(1 - warp) * 128], "r", extent=128))
+            for i in T.vectorized(4):
+                Y[tx, i] = regs[i]
+
+    fn = tilelang.compile(kernel, out_idx=[1], target="ppu")
+    source = fn.get_kernel_source()
+    assert source.count("__ppukernel_shared_load_bulk_b32x4(") == 1
+    assert source.count("__ppukernel_shared_store_bulk_b32x4(") == 1
+    x = torch.arange(256, dtype=torch.int32, device="cuda").reshape(64, 4)
+    torch.testing.assert_close(fn(x.view(torch.uint32)).view(torch.int32), x.roll(32, 0))
+
+
 if __name__ == "__main__":
     tilelang.testing.main()

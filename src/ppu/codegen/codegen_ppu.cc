@@ -2404,6 +2404,14 @@ void CodeGenTileLangPPU::PrintCallExtern(Type ret_type, String global_symbol,
                                          bool skip_first_arg,
                                          std::ostream &os) { // NOLINT(*)
   DataType ret_dtype = GetRuntimeDataType(ret_type);
+  // A bulk shared load returns one native uint4 per lane from a single
+  // warp-uniform pointer. Scalarizing the call would repeat the load.
+  if (global_symbol == "__ppukernel_shared_load_bulk_b32x4") {
+    ICHECK_EQ(ret_dtype, DataType::UInt(32, 4));
+    CodeGenC::PrintCallExtern(ret_type, global_symbol, args, skip_first_arg,
+                              os);
+    return;
+  }
   if (ret_dtype.is_fixed_length_vector()) {
     //
     // Emit an unsupported vector call
@@ -2977,6 +2985,28 @@ void CodeGenTileLangPPU::VisitExpr_(const CallNode *op, std::ostream &os) {
     std::string func_name = "tl::tix_ldmatrix_swzl_x" + std::to_string(num);
     if (trans == 1) {
       func_name += "_trans";
+    }
+    // tc02 takes addresses in 16-byte units. Keep the shared base separate
+    // so a sequence of aligned loads can share one address conversion.
+    const auto *src = op->args[2].as<CallNode>();
+    if (num == 4 && src && src->op.same_as(builtin::address_of())) {
+      const auto *load = src->args[0].as<BufferLoadNode>();
+      if (load && load->indices.size() == 1 && load->dtype.is_scalar() &&
+          load->dtype.bits() == 16 && load->buffer->dtype == load->dtype &&
+          GetPtrStorageScope(load->buffer->data).find("shared") == 0) {
+        const PrimExpr &index = load->indices[0];
+        if (IsProvablyDivisible(index, 8)) {
+          auto offset = arith::Analyzer().Simplify(floordiv(index, 8));
+          std::ostringstream args;
+          args << PrintExpr(load->buffer->data) << ", " << PrintExpr(offset);
+          for (size_t i = 3; i < op->args.size(); ++i) {
+            args << ", " << PrintExpr(op->args[i]);
+          }
+          this->PrintIndent();
+          this->stream << func_name << "_offset(" << args.str() << ");\n";
+          return;
+        }
+      }
     }
     print_extern_call_stmt(func_name, 2);
   } else if (op->op.same_as(tl::ptx_stmatrix())) {

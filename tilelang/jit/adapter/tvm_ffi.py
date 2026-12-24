@@ -294,12 +294,31 @@ class TVMFFIKernelAdapter(BaseKernelAdapter):
                 expected_dtype_strs.append(None)
                 is_buffer_param.append(False)
 
+        # PPU kernels with explicit outputs already have all positional arguments.
+        # Cache the device handle and stream accessor. The stream itself can change
+        # between calls, including during graph capture.
+        direct_ppu = use_ppu_stream and not self.result_idx and not has_host_mapped_params
+        ppu_bindings = {}
+        expected_inputs = len(self.params) - len(self.result_idx)
+
         def func(*inputs: torch.Tensor | Any):
             nonlocal current_device_functor
             # Validate input count strictly
-            expected_inputs = len(self.params) - len(self.result_idx)
             if len(inputs) != expected_inputs:
                 raise ValueError(f"Kernel expected {expected_inputs} inputs, but {len(inputs)} are provided.")
+
+            if direct_ppu and inputs and isinstance(inputs[0], torch.Tensor) and inputs[0].device.type == "cuda":
+                device = inputs[0].device
+                binding = ppu_bindings.get(device)
+                if binding is None:
+                    handle = runtime.device(target.get_target_device_type(), device.index)
+                    binding = (handle, self.get_current_stream_functor(device))
+                    ppu_bindings[device] = binding
+                handle, stream = binding
+                executable = self._get_executable()
+                with use_raw_stream(handle, stream()):
+                    self._call_on_device(executable, device, *inputs)
+                return []
 
             # Resolve the device used for outputs. Prefer the first tensor input's device
             # if available, otherwise use PyTorch's current device.
