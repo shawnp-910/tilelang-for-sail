@@ -142,3 +142,56 @@ def test_sparse_mla_paired_rescale(topk):
     ref = _reference(q[:4], kv, idx[:4], sink, cs, pos[:4], 512**-0.5)
     err = (y[:4].float() * sf[:4] - ref).flatten(1).norm(dim=1) / ref.flatten(1).norm(dim=1)
     assert err.max() < 0.08, err.tolist()
+
+
+def _assert_same_output(result, expected):
+    assert torch.equal(result[0].view(torch.uint8), expected[0].view(torch.uint8))
+    assert torch.equal(result[1], expected[1])
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+@pytest.mark.parametrize("enable_fp8", [False, True])
+def test_sparse_mla_odd_rope_stride(enable_fp8):
+    from ppu_example_sparse_mla import prefill_fused_fp8
+
+    q, kv, idx, sink, cs, pos = _inputs(8, 193, 640)
+    # A contiguous table can have rows that start at unaligned addresses.
+    wide = torch.nn.functional.pad(cs, (0, 1))
+    assert wide.is_contiguous() and wide.stride(0) == 65
+    expected = prefill_fused_fp8(q, kv, idx, sink, cs, pos, enable_fp8=enable_fp8)
+    _assert_same_output(prefill_fused_fp8(q, kv, idx, sink, wide, pos, enable_fp8=enable_fp8), expected)
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+def test_sparse_mla_misaligned_indices_use_bf16():
+    from ppu_example_sparse_mla import prefill_fused_fp8
+
+    q, kv, idx, sink, cs, pos = _inputs(8, 193, 640)
+    shifted = idx.new_empty(idx.numel() + 1)[1:].view_as(idx)
+    shifted.copy_(idx)
+    assert shifted.is_contiguous() and shifted.data_ptr() % 16
+    expected = prefill_fused_fp8(q, kv, idx, sink, cs, pos)
+    _assert_same_output(prefill_fused_fp8(q, kv, shifted, sink, cs, pos, enable_fp8=True), expected)
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+def test_sparse_mla_sampled_kv_scale():
+    from ppu_example_sparse_mla import _kv_scale, _quantize_kv
+
+    kv = torch.ones((8, 512), device="cuda", dtype=torch.bfloat16)
+    meta = kv.new_empty((3,), dtype=torch.float32)
+    packed = torch.empty_like(kv, dtype=torch.float8_e4m3fn)
+    # Column 8 is outside the scale sample. Finite values saturate like
+    # the FP8 reference, whereas nonfinite values request BF16 replay.
+    for value in (1000.0, float("inf"), float("nan")):
+        kv[0, 8] = value
+        _kv_scale(8)(kv, meta)
+        _quantize_kv(8)(kv, meta, packed)
+        if value == 1000.0:
+            assert meta[2].item() == 0
+            assert packed[0, 8].float().item() == 448.0
+        else:
+            assert meta[2].item() != 0
