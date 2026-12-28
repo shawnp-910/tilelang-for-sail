@@ -61,7 +61,7 @@ def copy8(dst, di, src):
 
 
 @T.macro
-def finish_fp8(o, fp, Out, Sf, m, x, w, column_tile, lane, bar, kv_scale, fp8_pv, wide_store):
+def finish_fp8(o, fp, Out, Sf, m, x, w, column_tile, lane, bar, kv_scale, fp8_pv, wide_store, direct_store):
     # Lanes with matching low bits normalize one group of eight heads.
     if w < 2:
         h = w * 32 + lane % 4 * 8 + lane // 4
@@ -125,7 +125,7 @@ def finish_fp8(o, fp, Out, Sf, m, x, w, column_tile, lane, bar, kv_scale, fp8_pv
     perm = T.alloc_local((4,), "uint32")
     out8 = T.view(perm, (16,), dtype="float8_e4m3fn")
     for z in T.unroll(8, explicit=True):
-        g = 7 - z
+        g = z if direct_store else 7 - z
         mul = fp[192 + g * 8 + lane // 4] * T.shfl_sync(inv_sf, g)
         for j in T.unroll(8, explicit=True):
             pair = T.alloc_local((2,), "float32")
@@ -167,6 +167,17 @@ def finish_fp8(o, fp, Out, Sf, m, x, w, column_tile, lane, bar, kv_scale, fp8_pv
                 perm[2 * j + 1] = T.if_then_else(low, b, a)
             for k in T.vectorized(16):
                 Out[m, g, (column_tile + 4 * (lane % 4 // 2)) * 512 + w % 2 * 256 + lane // 4 * 32 + lane % 2 * 16 + k] = out8[k]
+        elif direct_store:
+            # BF16 PV already owns two adjacent pairs per 16-channel strip.
+            # Store both pairs directly, without a shuffle or a byte permutation.
+            for i in T.unroll(4, explicit=True):
+                j = 3 - i
+                block = (column_tile + 4 * (j // 2)) * 512 + w % 2 * 256
+                col = lane // 4 * 32 + j % 2 * 16 + lane % 4 * 2
+                for k in T.vectorized(2):
+                    Out[m, g, block + col + k] = packed[j * 4 + k]
+                for k in T.vectorized(2):
+                    Out[m, g, block + col + 8 + k] = packed[j * 4 + k + 2]
         else:
             # BF16 PV produces adjacent byte pairs, with the upper pair eight
             # columns away. Exchange each word with the neighboring lane. Even
@@ -214,6 +225,9 @@ def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
     # Keep the earlier refill for small grids, where delaying a gather can
     # increase tail latency. Larger grids can overlap the extra PV work.
     defer_refill = preload_p and grid >= 1024
+    # A per-tile ballot pays off on the longer, pipelined lists. Keep the
+    # row vote and coalesced stores on short lists and small grids.
+    tile_mask = defer_refill and tiles <= 32
     short_list = packed_mask and 128 < L <= 256
     capacity = max(384 if short_list else 640, (padded + 127) // 256 * 256 + 128) if cached else 1152
     vote_slot = 0 if cached else 1024
@@ -387,15 +401,23 @@ def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
                             bits = T.cast(T.ballot(masked), "uint32")
                             if lane == 0:
                                 masks[384 + 8 * j + w] = bits
-                            bad[0] |= T.cast(bits, "int32")
-                    any_bad = bad[0] != 0
-                    if lane == 0:
-                        st[w] = T.cast(any_bad, "float32")
+                            if not tile_mask:
+                                bad[0] |= T.cast(bits, "int32")
+                    if not tile_mask:
+                        any_bad = bad[0] != 0
+                        if lane == 0:
+                            st[w] = T.cast(any_bad, "float32")
                     # Wait for Q and the rotation table, leaving the first KV gather in flight.
                     # All eight warps rotate D448:512 before reading the rotated fragments.
                     T.ptx_wait_group(1)
                     T.sync_threads(bar, 256)
-                    invalid[0] = T.any_sync(st[lane % 8] != 0.0) if packed_mask else 1
+                    # One lane per K64 tile. The cached index buffer fits at most
+                    # 22 tiles. Clamp surplus lanes to keep both reads in bounds.
+                    if tile_mask:
+                        word = 384 + T.min(lane, tiles - 1) * 2
+                        invalid[0] = T.cast(T.ballot((masks[word] | masks[word + 1]) != 0), "int32")
+                    else:
+                        invalid[0] = T.any_sync(st[lane % 8] != 0.0) if packed_mask else 1
                     for r in T.unroll(2, explicit=True):
                         peak[r] = T.max(st[320 + h0 + 8 * r] * 1.4426950408889634, -1e37)
                     for j in T.unroll(2, explicit=True):
@@ -493,10 +515,13 @@ def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
                                 T.sync_threads(bar, 256)
                         # This pair must finish reading its exchange buffer before P overwrites it.
                         T.sync_threads(bar, 256)
-                        if invalid[0] != 0:
+                        if ((invalid[0] >> t) & 1 if tile_mask else invalid[0]) != 0:
                             # Clamped addresses are safe to read but may contain NaNs.
                             # Each warp pair clears two stripes before PV consumes V.
-                            for j in T.unroll(8, explicit=True):
+                            # The pipelined schedule consumes the most recently
+                            # produced score fragment first. Keep reduction order unchanged.
+                            for key_step in T.unroll(8, explicit=True):
+                                j = 7 - key_step if tile_mask else key_step
                                 loc = t * 64 + j // 4 * 32 + side * 16 + j % 4 // 2 * 8 + lane % 4 * 2 + j % 2
                                 if packed_mask:
                                     bits = masks[384 + t * 2 + j // 4]
@@ -644,7 +669,7 @@ def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
                         if lane % 4 == 0:
                             st[side * 64 + h0 + r * 8] = den[r]
                     T.sync_threads(bar, 256)
-                    finish_fp8(o, st, Out, Sf, m, x, w, w // 2, lane, bar, 1.0, False, wide_store)
+                    finish_fp8(o, st, Out, Sf, m, x, w, w // 2, lane, bar, 1.0, False, wide_store, tile_mask)
                     if fallback:
                         T.sync_threads(12, 256)
 
@@ -1223,7 +1248,7 @@ def _attention_e4(M, N, L, scale, rows, width, q_stride, cs_stride):
                         if w % 2 == 0:
                             st[192 + h0 + 8 * r] = peak[r] - log_gain
                 T.sync_threads(12, 256)
-                finish_fp8(o, st, Out, Sf, m, x, w, column_tile, lane, 12, Meta[0], True, False)
+                finish_fp8(o, st, Out, Sf, m, x, w, column_tile, lane, 12, Meta[0], True, False, False)
 
     return attention_fp8
 

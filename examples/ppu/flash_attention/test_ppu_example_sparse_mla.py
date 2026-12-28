@@ -90,6 +90,31 @@ def test_sparse_mla(topk, enable_fp8):
 
 @tilelang.testing.requires_ppu
 @tilelang.testing.requires_ppu_compute_version_ge(1, 5)
+def test_sparse_mla_mask_words():
+    from ppu_example_sparse_mla import prefill_fused_fp8
+
+    # Exercise each half of every K64 tile in the largest cached list.
+    # Each query has exactly one invalid key. Missing its bit leaks a NaN.
+    topk = 1408
+    words = topk // 32
+    # Use the pipelined grid, but only materialize a reference for the probes.
+    q, kv, idx, sink, cs, pos = _inputs(1024, 193, topk)
+    kv[0].fill_(float("nan"))
+    kv[-1].fill_(float("nan"))
+    idx.clamp_(1, kv.size(0) - 2)
+    row = torch.arange(words, device=idx.device)
+    idx[row, row * 32 + 31] = torch.where(row % 2 == 0, -1, kv.size(0)).int()
+    scale = 512**-0.5
+    ref = _reference(q[:words], kv, idx[:words], sink, cs, pos[:words], scale)
+    y, sf = prefill_fused_fp8(q, kv, idx, sink, cs, pos, scale)
+    actual = y[:words].float() * sf[:words]
+    assert torch.isfinite(actual).all()
+    err = (actual - ref).flatten(1).norm(dim=1) / ref.flatten(1).norm(dim=1).clamp_min(1e-12)
+    assert err.max() < 0.04, err.tolist()
+
+
+@tilelang.testing.requires_ppu
+@tilelang.testing.requires_ppu_compute_version_ge(1, 5)
 def test_sparse_mla_broadcast_and_empty():
     from ppu_example_sparse_mla import prefill_fused_fp8
 
