@@ -78,6 +78,32 @@ kernel = tilelang.compile(
 )
 ```
 
+## Static MMA schedules
+
+`tilelang.ppu.language.fragment.mma_pipeline` expands a register ring when
+the frontend builds TIR. For example, this plan issues two loads before
+the first MMA, then widens the window to three after consuming bank 0.
+
+```python
+from tilelang.ppu.language.fragment import mma_pipeline
+
+plan = mma_pipeline(4, banks=3, depth=(2, 3, 2, 1))
+# Inside a prim_func, with load and consume supplied by the operator:
+for op, bank in plan.prologue:
+    load(op, bank)
+for op, bank, refill in plan.steps:
+    consume(op, bank)
+    for next_op, next_bank in refill:
+        load(next_op, next_bank)
+```
+
+The planner validates the permutation and register lifetimes. It does not
+move barriers or infer dependencies between accumulators. A custom order
+must keep each reduction in the intended numerical order. The same module
+provides `warp_pair_exchange` for adjacent warps and `make_swizzled_gather`
+for 32-row async transfers. See the [sparse MLA example](../../examples/ppu/flash_attention/ppu_example_sparse_mla.py)
+for the caller-side waits and scratch reuse barriers.
+
 ## Stream and device compatibility
 
 PPU uses `kDLPPU` internally, while the current Torch integration exposes PPU tensors as `kDLCUDA`. The conversion is kept at the TVM-FFI/MakePackedAPI boundary. A compatibility redirect for `kDLCUDA` stream operations is enabled **only** for PPU-only builds (`USE_PPU=ON` and `USE_CUDA=OFF`); it is disabled for PPU+CUDA builds so real CUDA execution is not redirected.

@@ -47,7 +47,7 @@ def _inputs(m, n, topk):
 @tilelang.testing.requires_ppu_compute_version_ge(1, 5)
 @pytest.mark.parametrize(
     "topk,enable_fp8",
-    [(65, False), (192, False), (640, False), (128, True), (448, True), (576, True), (640, True), (704, True), (768, True), (1409, True)],
+    [(k, False) for k in (64, 65, 128, 192, 256, 320, 640, 1024, 1088, 1408)] + [(k, True) for k in (128, 448, 576, 640, 704, 768, 1409)],
 )
 def test_sparse_mla(topk, enable_fp8):
     from ppu_example_sparse_mla import prefill_fused_fp8
@@ -67,10 +67,13 @@ def test_sparse_mla(topk, enable_fp8):
         # peak in a late tile to exercise the single-tile retry.
         kv[-2].fill_(0.5)
         idx[4, 0] = kv.size(0) - 2
-    if not enable_fp8 and topk in (65, 192, 640):
+    if not enable_fp8:
         # Invalid indices must never multiply zero by a NaN from a clamped row.
         idx[idx == 0] = 1
         kv[0].fill_(float("nan"))
+        # Force the final ballot to be the only one carrying a mask.
+        idx[5].fill_(1)
+        idx[5, -1] = -1
     scale = 0.05
     ref = _reference(q, kv, idx, sink, cs, pos, scale)
     out = q.new_empty((7, 8, 4096), dtype=torch.float8_e4m3fn)
@@ -185,7 +188,7 @@ def test_sparse_mla_sampled_kv_scale():
     meta = kv.new_empty((3,), dtype=torch.float32)
     packed = torch.empty_like(kv, dtype=torch.float8_e4m3fn)
     # Column 8 is outside the scale sample. Finite values saturate like
-    # the FP8 reference, whereas nonfinite values request BF16 replay.
+    # the FP8 reference, whereas nonfinite values select BF16 before attention.
     for value in (1000.0, float("inf"), float("nan")):
         kv[0, 8] = value
         _kv_scale(8)(kv, meta)
