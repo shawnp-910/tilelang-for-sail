@@ -211,6 +211,9 @@ def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
     # Overlap the next P load with the last three PV operations for cached
     # lists longer than four tiles. Short and streamed lists use the compact schedule.
     preload_p = packed_mask and tiles > 4 and M >= 256
+    # Keep the earlier refill for small grids, where delaying a gather can
+    # increase tail latency. Larger grids can overlap the extra PV work.
+    defer_refill = preload_p and grid >= 1024
     short_list = packed_mask and 128 < L <= 256
     capacity = max(384 if short_list else 640, (padded + 127) // 256 * 256 + 128) if cached else 1152
     vote_slot = 0 if cached else 1024
@@ -477,7 +480,13 @@ def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
                             for i in T.unroll(8, explicit=True):
                                 s[half * 8 + i] += partial[i]
                             if half == 0:
-                                if t < tiles - 1:
+                                if defer_refill:
+                                    # Drain the tail before the common wait. In steady
+                                    # state, keep the next tile's first gather in flight.
+                                    if t == tiles - 1:
+                                        T.ptx_wait_group(0)
+                                    T.ptx_wait_group(1)
+                                elif t < tiles - 1:
                                     T.ptx_wait_group(1)
                                 else:
                                     T.ptx_wait_group(0)
@@ -612,12 +621,17 @@ def sparse_mla(M, N, L, scale, rows, width, q_stride, cs_stride, fallback):
                                         next_d = d + 1
                                         v_bank = 1 - d % 2
                                         ldm(buf, base + (w // 2 + 4 * (next_d // 2)) * 1024 + next_d % 2 * 16, v, v_bank * 8, True, False)
-                                    # Refill after the last V load and overlap with eight MMAs.
-                                    if b == 1 and d == 2 and t < tiles - 1:
+                                    # With P preloading, let the second slot finish four more
+                                    # MMAs before the CTA waits. The first refill has a longer
+                                    # dependency chain and still overlaps eight MMAs.
+                                    refill_at = 2 + z if defer_refill else 2
+                                    if b == 1 and d == refill_at and t < tiles - 1:
                                         T.sync_threads(bar, 256)
                                         if z == 0 or t < tiles - 2:
+                                            if defer_refill:
+                                                T.call_extern("void", "__ppu_sched_bound")
                                             issue(buf, slot, KV, refill_ids[0], refill_ids[1], x)
-                                    if d == 0 or d == 2 or (z == 1 and b == 0 and d == 1):
+                                    if d == 0 or (d == 2 and (not defer_refill or z == 1)) or (z == 1 and b == 0 and d == 1):
                                         T.call_extern("void", "__ppu_sched_bound")
                                     for h in T.unroll(4, explicit=True):
                                         mma(a, h * 8, v, d % 2 * 8, o, h * 32 + d * 8)
